@@ -2,12 +2,16 @@
 audio:
   input_device_index: 5
   output_device_index: 3
+  noise_reduction: true
 
 whisper:
   model: large-v3-turbo
   device: cpu
   compute_type: int8
   language: null
+  hotwords: null # Optional names to bias recognition; validate with actual recordings.
+  max_segment_secs: 30.0
+  max_pending_segments: 2
 
 ollama:
   host: http://localhost:11434/v1
@@ -32,6 +36,11 @@ ollama:
     Game information will be added here later. If the user asks to play or learn about a game right now, cheerfully let them know you are getting the game library ready and offer to tell them the time or chat instead.
 
   temperature: 0.1
+  max_tokens: 160
+  connect_timeout_secs: 3.0
+  read_timeout_secs: 15.0
+  turn_timeout_secs: 60.0
+  max_retries: 1
 
 kokoro:
   voice: af_heart
@@ -40,8 +49,26 @@ kokoro:
 
 wake:
   enabled: true # Set to false to listen without a wake phrase.
-  phrases: ["hey Sea wolf", "ok Sea wolf", "wake up Sea wolf"]
+  # "see" is an observed transcription of the same spoken name in compact mode.
+  phrases: ["hey Sea wolf", "hey see wolf", "ok Sea wolf", "wake up Sea wolf"]
   timeout: 5.0
 
 logging:
-  level: DEBUG
+  level: INFO
+  log_conversations: false
+  metrics: true # Service metrics are printed at DEBUG; this enables collection.
+
+turns:
+  # Avoid loading/running another model. Use smart_turn for semantic turn detection.
+  stop_strategy: speech_timeout
+  speech_timeout_secs: 0.6
+
+history:
+  max_messages: 24
+  max_characters: 24000 # Serialized chat characters; not an exact token count.
+
+runtime:
+  webrtc_idle_timeout_secs: 300.0 # null keeps browser sessions alive indefinitely.
+  heartbeat_timeout_secs: 90.0 # Longer than the complete generation deadline.
+  setup_timeout_secs: 30.0
+  start_timeout_secs: 30.0

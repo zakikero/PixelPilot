@@ -1,0 +1,22 @@
+# Optional systemd user service. Adjust paths for a different checkout location.
+# Install only after validating local audio on the deployment machine.
+[Unit]
+Description=PixelPilot local arcade voice assistant
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/Github/PixelPilot/bot
+ExecStartPre=%h/projects/Github/PixelPilot/bot/.venv/bin/python bot.py --check
+ExecStart=%h/projects/Github/PixelPilot/bot/.venv/bin/python bot.py -t local
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

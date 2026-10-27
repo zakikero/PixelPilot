@@ -1,0 +1,7 @@
+# Explicit allowlist: avoid uploading virtualenvs, model caches, installers or secrets.
+*
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!*.py
+!config.yaml

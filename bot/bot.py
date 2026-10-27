@@ -6,40 +6,39 @@
 
 """Start PixelPilot with browser WebRTC (default) or local microphone audio."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
+import importlib
 import os
 import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import yaml
 from dotenv import load_dotenv
 from loguru import logger
-from pipecat.runner.types import RunnerArguments, SmallWebRTCRunnerArguments
 
-from voice_pipeline import run_bot
+from session_guard import SessionBusyError, session_slot
+from settings import BOT_DIR, load_config
 
-BOT_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = BOT_DIR / "config.yaml"
+if TYPE_CHECKING:
+    from pipecat.runner.types import RunnerArguments
 
 
-def load_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
-    """Read model, voice, wake phrase, and device settings for a session."""
-    with path.open(encoding="utf-8") as config_file:
-        config = yaml.safe_load(config_file)
-    if not isinstance(config, dict):
-        raise ValueError(f"{path} must contain a YAML mapping.")
-    return config
+async def run_bot(transport, runner_args, config):
+    # Keep --help and configuration validation independent of ML/audio imports.
+    from voice_pipeline import run_bot as run_pipeline
+
+    await run_pipeline(transport, runner_args, config)
 
 
 def configure_logging(config: dict[str, Any]) -> None:
     """Use the configured level, with LOG_LEVEL as an environment override."""
-    level = os.getenv("LOG_LEVEL", config["logging"]["level"]).upper()
     logger.remove()
-    logger.add(sys.stderr, level=level)
+    logger.add(sys.stderr, level=config["logging"]["level"])
 
 
 @contextmanager
@@ -65,6 +64,7 @@ def _quiet_audio_probe():
 
 async def bot(runner_args: RunnerArguments) -> None:
     """Handle one WebRTC session started by Pipecat's development runner."""
+    from pipecat.runner.types import SmallWebRTCRunnerArguments
     from pipecat.transports.base_transport import TransportParams
     from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
@@ -72,30 +72,51 @@ async def bot(runner_args: RunnerArguments) -> None:
         raise ValueError("PixelPilot supports WebRTC and local audio only.")
 
     try:
-        config = load_config()
-        configure_logging(config)
-        transport = SmallWebRTCTransport(
-            webrtc_connection=runner_args.webrtc_connection,
-            params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+        with session_slot():
+            config = load_config()
+            configure_logging(config)
+            transport = SmallWebRTCTransport(
+                webrtc_connection=runner_args.webrtc_connection,
+                params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+            )
+            await run_bot(transport, runner_args, config)
+    except SessionBusyError as error:
+        logger.warning("{}", error)
+        runner_args.webrtc_connection.send_app_message(
+            {"label": "pixelpilot", "type": "busy", "message": str(error)}
         )
-        await run_bot(transport, runner_args, config)
     finally:
         # A failed model startup must also release the negotiated peer.
-        await runner_args.webrtc_connection.disconnect()
+        original_error = sys.exception()
+        try:
+            await runner_args.webrtc_connection.disconnect()
+        except Exception:
+            logger.exception("Failed to disconnect WebRTC peer")
+            if original_error is None:
+                raise
 
 
 async def run_local_bot() -> None:
     """Use the host devices and RNNoise with the same conversation pipeline."""
-    from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
-    from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+    from pipecat.runner.types import RunnerArguments
+
+    try:
+        from local_audio import LocalAudioTransportParams, ValidatedLocalAudioTransport
+    except ImportError as error:
+        raise RuntimeError("Local audio requires: uv sync --extra local") from error
 
     config = load_config()
     configure_logging(config)
+    audio_filter = None
+    if config["audio"]["noise_reduction"]:
+        from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
+
+        audio_filter = RNNoiseFilter()
     with _quiet_audio_probe():
-        transport = LocalAudioTransport(
+        transport = ValidatedLocalAudioTransport(
             LocalAudioTransportParams(
                 audio_in_enabled=True,
-                audio_in_filter=RNNoiseFilter(),
+                audio_in_filter=audio_filter,
                 audio_out_enabled=True,
                 input_device_index=config["audio"]["input_device_index"],
                 output_device_index=config["audio"]["output_device_index"],
@@ -104,7 +125,10 @@ async def run_local_bot() -> None:
     runner_args = RunnerArguments()
     runner_args.handle_sigint = True
     runner_args.handle_sigterm = True
-    await run_bot(transport, runner_args, config)
+    try:
+        await run_bot(transport, runner_args, config)
+    finally:
+        await asyncio.to_thread(transport.close)
 
 
 def main() -> None:
@@ -120,8 +144,28 @@ def main() -> None:
         default="webrtc",
         help="Audio transport (default: webrtc)",
     )
+    parser.add_argument("--config", type=Path, help="YAML configuration file")
+    parser.add_argument("--profile", choices=["standard", "compact"], help="Inference profile")
+    parser.add_argument(
+        "--check", action="store_true", help="Validate configuration and Ollama model availability"
+    )
     args, runner_options = parser.parse_known_args()
-    load_dotenv(BOT_DIR / ".env", override=True)
+    load_dotenv(BOT_DIR / ".env", override=False)
+    if args.config is not None:
+        os.environ["PIXELPILOT_CONFIG"] = str(args.config.resolve())
+    if args.profile is not None:
+        os.environ["PIXELPILOT_PROFILE"] = args.profile
+
+    config = load_config()
+    configure_logging(config)
+    if args.check:
+        if runner_options:
+            parser.error("--check does not accept server options")
+        from services import check_ollama
+
+        asyncio.run(check_ollama(config["ollama"]))
+        logger.info("Configuration is valid; the configured Ollama model is available")
+        return
 
     if args.transport == "local":
         if runner_options:
@@ -129,6 +173,9 @@ def main() -> None:
         asyncio.run(run_local_bot())
         return
 
+    # Import service code before HTTP begins accepting requests. Constructors
+    # remain lazy, while the first client avoids blocking on cold ML imports.
+    importlib.import_module("voice_pipeline")
     from pipecat.runner.run import main as runner_main
 
     original_argv = sys.argv
@@ -140,4 +187,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, RuntimeError) as error:
+        logger.error("Startup/session failed: {}", error)
+        raise SystemExit(1) from error

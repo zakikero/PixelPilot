@@ -1,5 +1,9 @@
 # Bot response time and readable metrics
 
+This is the earlier measurement plan. The
+[optimization report](OPTIMIZATION_REPORT.md) records implemented changes,
+storage measurements, synthetic runtime checks, and remaining benchmark work.
+
 Review date: 2026-10-18.
 
 The deployment machine is expected to be similar to a laptop. Its CPU, GPU,

@@ -16,14 +16,14 @@ running. From the repository root:
 
 ```bash
 cd bot
-uv sync
+uv sync --locked
 cp .env.example .env
 ollama pull llama3.2:3b
 ```
 
 Edit [bot/config.yaml](bot/config.yaml) for your models, Whisper CPU/CUDA mode,
-language, and wake phrase. See [FAILSAFE.md](docs/FAILSAFE.md) for known startup
-issues and proposed fixes. Keep optional secrets and environment overrides in
+language, and wake phrase. Settings are validated before model startup. Keep
+optional secrets and environment overrides in
 `bot/.env`.
 
 ## Run
@@ -32,14 +32,17 @@ From `bot/`:
 
 ```bash
 uv run bot.py             # WebRTC (default)
-uv run bot.py -t local    # Host microphone and speakers
+uv run bot.py --profile compact  # Smaller multilingual Whisper, CPU INT8
+uv run --extra local bot.py -t local # Host microphone and speakers
 ```
 
 For WebRTC, open **http://localhost:7860/client/**, connect, and allow microphone
 access. Use a wake phrase from `bot/config.yaml` followed by your question.
-Use one browser session at a time on a laptop.
+One browser conversation is admitted per process. A second connection is closed
+without loading another set of models. Browser sessions expire after five idle
+minutes; local listening stays available indefinitely.
 
-For local audio, run `uv run audio_devices.py` and set the matching device
+For local audio, run `uv run --extra local audio_devices.py` and set the matching device
 indexes in `bot/config.yaml`. Stop the bot before switching transports.
 
 [bot/bot.py](bot/bot.py) handles configuration, startup, and the two audio
@@ -48,6 +51,7 @@ shared conversation pipeline.
 
 ## Documentation
 
+- [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
 - [Performance](docs/PERFORMANCE.md) — latency measurements and optimization ideas.
 - [Failsafe](docs/FAILSAFE.md) — observed errors and proposed recovery behavior.
@@ -59,4 +63,10 @@ From `bot/`:
 
 ```bash
 uv run python -m unittest discover -s tests -v
+uv run --extra local python -m unittest discover -s tests -v # Include local audio checks
+uv run --no-sync ruff check .
+uv run --no-sync pyright
 ```
+
+`uv run bot.py --check` validates settings and checks that the configured Ollama
+model is installed. It does not load models or prove inference readiness.

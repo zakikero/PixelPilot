@@ -1,0 +1,181 @@
+"""Validate settings before opening devices or loading inference models."""
+
+import os
+import re
+from pathlib import Path
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+BOT_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = BOT_DIR / "config.yaml"
+Nonblank = Annotated[str, Field(min_length=1, pattern=r"\S")]
+Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+
+
+class SettingsModel(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid", validate_default=True)
+
+
+class AudioSettings(SettingsModel):
+    input_device_index: Annotated[int, Field(ge=0)] | None = None
+    output_device_index: Annotated[int, Field(ge=0)] | None = None
+    noise_reduction: bool = True
+
+
+class WhisperSettings(SettingsModel):
+    model: Nonblank
+    device: Literal["cpu", "cuda", "auto"]
+    compute_type: Literal[
+        "default",
+        "auto",
+        "int8",
+        "int8_float32",
+        "int8_float16",
+        "int8_bfloat16",
+        "int16",
+        "float16",
+        "bfloat16",
+        "float32",
+    ]
+    language: Nonblank | None
+    hotwords: Nonblank | None = None
+    initial_prompt: Nonblank | None = None
+    max_segment_secs: Annotated[Positive, Field(le=120)] = 30.0
+    max_pending_segments: Annotated[int, Field(ge=1, le=10)] = 2
+
+    @field_validator("language")
+    @classmethod
+    def language_code(cls, value: str | None):
+        if value is not None and not re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", value):
+            raise ValueError("use a language code such as en or en-US, or YAML null for detection")
+        return value
+
+    @model_validator(mode="after")
+    def compatible_compute(self):
+        if self.device == "cpu" and self.compute_type in {"float16", "int8_float16"}:
+            raise ValueError("CPU Whisper requires int8, int8_float32, float32, auto or default")
+        return self
+
+
+class OllamaSettings(SettingsModel):
+    host: Nonblank
+    model: Nonblank
+    system_instruction: Nonblank
+    temperature: Annotated[float, Field(ge=0, le=2, allow_inf_nan=False)]
+    max_tokens: Annotated[int, Field(ge=1, le=4096)] = 160
+    connect_timeout_secs: Positive = 3.0
+    read_timeout_secs: Positive = 15.0
+    turn_timeout_secs: Positive = 60.0
+    max_retries: Annotated[int, Field(ge=0, le=2)] = 1
+
+    @field_validator("host")
+    @classmethod
+    def compatible_url(cls, value: str) -> str:
+        url = urlsplit(value)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.query
+            or url.fragment
+            or not url.path.rstrip("/").endswith("/v1")
+        ):
+            raise ValueError("use an HTTP(S) Ollama base URL ending in /v1")
+        return value.rstrip("/")
+
+
+class KokoroSettings(SettingsModel):
+    voice: Nonblank
+    language: Nonblank
+    speed: Annotated[float, Field(ge=0.5, le=2.0, allow_inf_nan=False)]
+
+
+class WakeSettings(SettingsModel):
+    enabled: bool = False
+    phrases: list[Nonblank] = Field(default_factory=list)
+    timeout: Positive = 5.0
+
+    @model_validator(mode="after")
+    def phrases_when_enabled(self):
+        if self.enabled and not self.phrases:
+            raise ValueError("enabled wake detection requires at least one nonblank phrase")
+        return self
+
+
+class LoggingSettings(SettingsModel):
+    level: Literal["TRACE", "DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    log_conversations: bool = False
+    metrics: bool = True
+
+
+class TurnSettings(SettingsModel):
+    stop_strategy: Literal["speech_timeout", "smart_turn"] = "speech_timeout"
+    speech_timeout_secs: Annotated[Positive, Field(le=5)] = 0.6
+
+
+class HistorySettings(SettingsModel):
+    max_messages: Annotated[int, Field(ge=2, le=200)] = 24
+    max_characters: Annotated[int, Field(ge=1024, le=1000000)] = 24000
+
+
+class RuntimeSettings(SettingsModel):
+    # Local cabinets stay available indefinitely. Browser sessions release idle models.
+    webrtc_idle_timeout_secs: Positive | None = 300.0
+    heartbeat_timeout_secs: Annotated[Positive, Field(ge=5)] = 90.0
+    setup_timeout_secs: Positive = 30.0
+    start_timeout_secs: Positive = 30.0
+
+
+class BotSettings(SettingsModel):
+    audio: AudioSettings = Field(default_factory=AudioSettings)
+    whisper: WhisperSettings
+    ollama: OllamaSettings
+    kokoro: KokoroSettings
+    wake: WakeSettings = Field(default_factory=WakeSettings)
+    logging: LoggingSettings = Field(default_factory=LoggingSettings)
+    turns: TurnSettings = Field(default_factory=TurnSettings)
+    history: HistorySettings = Field(default_factory=HistorySettings)
+    runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
+
+    @model_validator(mode="after")
+    def watchdog_covers_generation(self):
+        if self.runtime.heartbeat_timeout_secs < self.ollama.turn_timeout_secs + 5:
+            raise ValueError(
+                "runtime.heartbeat_timeout_secs must exceed ollama.turn_timeout_secs by at least 5 seconds"
+            )
+        return self
+
+
+def load_config(path: Path | None = None) -> dict[str, Any]:
+    """Load YAML plus documented environment overrides, with field-specific errors."""
+    path = path or Path(os.getenv("PIXELPILOT_CONFIG", str(CONFIG_PATH)))
+    try:
+        with path.open(encoding="utf-8") as config_file:
+            config = yaml.safe_load(config_file)
+    except (OSError, yaml.YAMLError) as error:
+        raise ValueError(f"Cannot read configuration {path}: {error}") from error
+    if not isinstance(config, dict):
+        raise ValueError(f"{path} must contain a YAML mapping.")
+    try:
+        validated = BotSettings.model_validate(config).model_dump()
+        profile = os.getenv("PIXELPILOT_PROFILE", "standard")
+        if profile == "compact":
+            validated["whisper"].update(model="base", device="cpu", compute_type="int8")
+            validated["turns"]["stop_strategy"] = "speech_timeout"
+        elif profile != "standard":
+            raise ValueError("PIXELPILOT_PROFILE must be standard or compact")
+        if "OLLAMA_BASE_URL" in os.environ:
+            validated["ollama"]["host"] = os.environ["OLLAMA_BASE_URL"]
+        if "LOG_LEVEL" in os.environ:
+            validated["logging"]["level"] = os.environ["LOG_LEVEL"].upper()
+        return BotSettings.model_validate(validated).model_dump()
+    except ValidationError as error:
+        details = "; ".join(
+            f"{'.'.join(map(str, item['loc']))}: {item['msg']}"
+            for item in error.errors(include_input=False)
+        )
+        raise ValueError(f"Invalid configuration {path}: {details}") from error

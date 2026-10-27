@@ -6,11 +6,15 @@
 
 """Shared Whisper → Ollama → Kokoro conversation pipeline."""
 
+import asyncio
+from contextlib import AsyncExitStack
 from typing import Any
+from uuid import uuid4
 
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.observers.loggers.llm_log_observer import LLMLogObserver
+from pipecat.observers.loggers.metrics_log_observer import MetricsLogObserver
 from pipecat.observers.loggers.transcription_log_observer import TranscriptionLogObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -22,46 +26,91 @@ from pipecat.processors.aggregators.llm_response_universal import (
 from pipecat.processors.audio.vad_processor import VADProcessor
 from pipecat.runner.types import RunnerArguments, SmallWebRTCRunnerArguments
 from pipecat.services.kokoro.tts import KokoroTTSService
-from pipecat.services.ollama.llm import OLLamaLLMService
-from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.turns.user_start import WakePhraseUserTurnStartStrategy
+from pipecat.turns.user_stop import BaseUserTurnStopStrategy, SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import (
     UserTurnStrategies,
     default_user_turn_start_strategies,
 )
 from pipecat.workers.runner import WorkerRunner
 
+from services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
 
-def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> Pipeline:
+
+class SessionFailedError(RuntimeError):
+    """The conversation failed after cleanup, so supervisors can detect failure."""
+
+
+async def _load_in_thread(factory):
+    """Keep signaling responsive and retain ownership if loading is cancelled.
+
+    Native loading cannot be stopped by cancelling a Python future. Wait for it
+    and clean up its result before releasing the admission slot.
+    """
+    pending = asyncio.create_task(asyncio.to_thread(factory))
+    try:
+        return await asyncio.shield(pending)
+    except asyncio.CancelledError:
+        try:
+            loaded = await pending
+            await loaded.cleanup()
+        except Exception:
+            logger.exception("Model cleanup after cancelled startup failed")
+        raise
+
+
+async def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> Pipeline:
     """Create independent services, turn handling, and conversation context."""
+    async with AsyncExitStack() as cleanup:
+        return await _create_pipeline(transport, config, cleanup)
+
+
+async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeline:
     whisper = config["whisper"]
     ollama = config["ollama"]
     kokoro = config["kokoro"]
 
-    stt = WhisperSTTService(
-        settings=WhisperSTTService.Settings(
-            model=whisper["model"],
-            language=whisper["language"],
-        ),
-        device=whisper["device"],
-        compute_type=whisper["compute_type"],
+    stt = await _load_in_thread(
+        lambda: ThreadedWhisperSTTService(
+            settings=ThreadedWhisperSTTService.Settings(
+                model=whisper["model"],
+                language=whisper["language"],
+                hotwords=whisper["hotwords"],
+                initial_prompt=whisper["initial_prompt"],
+            ),
+            device=whisper["device"],
+            compute_type=whisper["compute_type"],
+            max_segment_secs=whisper["max_segment_secs"],
+            max_pending_segments=whisper["max_pending_segments"],
+        )
     )
-    llm = OLLamaLLMService(
+    cleanup.push_async_callback(stt.cleanup)
+    tts = await _load_in_thread(
+        lambda: KokoroTTSService(
+            settings=KokoroTTSService.Settings(
+                voice=kokoro["voice"],
+                language=kokoro["language"],
+                speed=kokoro["speed"],
+            ),
+        )
+    )
+    cleanup.push_async_callback(tts.cleanup)
+    vad = await _load_in_thread(SileroVADAnalyzer)
+    cleanup.push_async_callback(vad.cleanup)
+
+    llm = BoundedOllamaLLMService(
         base_url=ollama["host"],
-        settings=OLLamaLLMService.Settings(
+        limits=ollama,
+        history=config["history"],
+        settings=BoundedOllamaLLMService.Settings(
             model=ollama["model"],
             system_instruction=ollama["system_instruction"],
             temperature=ollama["temperature"],
+            max_tokens=ollama["max_tokens"],
         ),
     )
-    tts = KokoroTTSService(
-        settings=KokoroTTSService.Settings(
-            voice=kokoro["voice"],
-            language=kokoro["language"],
-            speed=kokoro["speed"],
-        ),
-    )
+    cleanup.push_async_callback(llm.cleanup)
 
     start_strategies = default_user_turn_start_strategies()
     wake = config.get("wake", {})
@@ -80,19 +129,35 @@ def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> Pipelin
         async def on_wake_phrase_timeout(strategy):
             logger.info("Wake phrase timed out — returning to idle")
 
+    stop_strategies: list[BaseUserTurnStopStrategy]
+    if config["turns"]["stop_strategy"] == "smart_turn":
+        # This optional analyzer is also constructed off the event loop.
+        from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+        from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
+
+        analyzer = await _load_in_thread(LocalSmartTurnAnalyzerV3)
+        cleanup.push_async_callback(analyzer.cleanup)
+        stop_strategies = [TurnAnalyzerUserTurnStopStrategy(turn_analyzer=analyzer)]
+    else:
+        stop_strategies = [
+            SpeechTimeoutUserTurnStopStrategy(
+                user_speech_timeout=config["turns"]["speech_timeout_secs"]
+            )
+        ]
+
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         LLMContext(),
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(),
-            user_turn_strategies=UserTurnStrategies(start=start_strategies),
+            # Reuse the VAD frames produced before segmented Whisper.
+            user_turn_strategies=UserTurnStrategies(start=start_strategies, stop=stop_strategies),
         ),
     )
 
-    return Pipeline(
+    pipeline = Pipeline(
         [
             transport.input(),
             # Segmented Whisper needs speech boundaries before transcription.
-            VADProcessor(vad_analyzer=SileroVADAnalyzer()),
+            VADProcessor(vad_analyzer=vad),
             stt,
             user_aggregator,
             llm,
@@ -101,36 +166,97 @@ def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> Pipelin
             assistant_aggregator,
         ]
     )
+    # The worker now owns cleanup of the assembled processors and analyzers.
+    cleanup.pop_all()
+    return pipeline
 
 
 async def run_bot(
     transport: BaseTransport, runner_args: RunnerArguments, config: dict[str, Any]
 ) -> None:
     """Run one conversation until it ends, fails, or the client disconnects."""
-    logger.info("Starting conversation")
+    session_id = uuid4().hex[:12]
+    with logger.contextualize(session_id=session_id):
+        await _run_session(transport, runner_args, config, session_id)
+
+
+async def _run_session(transport, runner_args, config, session_id: str) -> None:
+    logger.info("Starting conversation {}", session_id)
+    await check_ollama(config["ollama"])
+    pipeline = await create_pipeline(transport, config)
+    observers = []
+    logging = config["logging"]
+    if logging["metrics"]:
+        observers.append(MetricsLogObserver())
+    if logging["log_conversations"]:
+        observers.extend([TranscriptionLogObserver(), LLMLogObserver()])
+    runtime = config["runtime"]
     worker = PipelineWorker(
-        create_pipeline(transport, config),
-        params=PipelineParams(),
-        observers=[TranscriptionLogObserver(), LLMLogObserver()],
-        idle_timeout_secs=None,
-        processor_unusable_policy=ProcessorUnusablePolicy.END,
+        pipeline,
+        params=PipelineParams(
+            audio_in_sample_rate=16000,
+            audio_out_sample_rate=24000,
+            enable_metrics=logging["metrics"],
+            enable_usage_metrics=logging["metrics"],
+            enable_heartbeats=True,
+            heartbeats_monitor_secs=runtime["heartbeat_timeout_secs"],
+        ),
+        observers=observers,
+        idle_timeout_secs=(
+            runtime["webrtc_idle_timeout_secs"]
+            if isinstance(runner_args, SmallWebRTCRunnerArguments)
+            else None
+        ),
+        setup_timeout_secs=runtime["setup_timeout_secs"],
+        start_timeout_secs=runtime["start_timeout_secs"],
+        processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
     )
     runner = WorkerRunner(
         handle_sigint=runner_args.handle_sigint,
         handle_sigterm=runner_args.handle_sigterm,
     )
+    failures: list[str] = []
 
     @worker.event_handler("on_pipeline_started")
     async def on_pipeline_started(worker, frame):
-        logger.info("Pipeline is ready")
+        logger.info("Conversation {} is ready", session_id)
 
     @worker.event_handler("on_pipeline_finished")
     async def on_pipeline_finished(worker, frame):
-        logger.info("Pipeline stopped")
+        logger.info("Conversation {} stopped", session_id)
 
     @worker.event_handler("on_pipeline_error")
     async def on_pipeline_error(worker, frame):
-        logger.error("Pipeline error: {}", frame)
+        processor = frame.processor
+        permanent = frame.fatal or (processor is not None and not processor.is_usable)
+        logger.error(
+            "Session {} processor={} category={} permanent={}: {}",
+            session_id,
+            processor,
+            frame.category,
+            permanent,
+            frame.error,
+        )
+        if permanent:
+            failures.append(frame.error)
+
+    @worker.event_handler("on_heartbeat_timeout")
+    async def on_heartbeat_timeout(worker):
+        failures.append("Pipeline heartbeat timed out")
+        logger.error("Conversation {} stalled; cancelling session", session_id)
+        await runner.cancel()
+
+    @worker.event_handler("on_setup_timeout")
+    async def on_setup_timeout(worker, *args):
+        failures.append("Pipeline setup timed out")
+
+    @worker.event_handler("on_pipeline_timeout")
+    async def on_pipeline_timeout(worker, *args):
+        failures.append("Pipeline start timed out")
+
+    @runner.event_handler("on_error")
+    async def on_runner_error(runner, *args):
+        failures.append("Worker startup failed")
 
     @worker.event_handler("on_idle_timeout")
     async def on_idle_timeout(worker):
@@ -149,3 +275,5 @@ async def run_bot(
 
     await runner.add_workers(worker)
     await runner.run()
+    if failures:
+        raise SessionFailedError(f"Conversation {session_id} failed: {failures[0]}")

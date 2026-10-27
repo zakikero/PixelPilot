@@ -1,5 +1,10 @@
 # PixelPilot failsafe and recovery review
 
+This file preserves the **2026-10-20 historical review**. Several recommendations
+are now implemented; the [2026-10-27 optimization report](OPTIMIZATION_REPORT.md)
+and [setup guide](SETUP.md) describe current behavior and verification. In
+particular, the current language setting is YAML `null` for automatic detection.
+
 Reviewed **2026-10-20**, at revision `f9804c7`, against the project and its
 installed **Pipecat 1.12.0 / Python 3.14.4** dependencies.
 

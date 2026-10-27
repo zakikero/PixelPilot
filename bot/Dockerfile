@@ -1,24 +1,26 @@
-FROM dailyco/pipecat-base:latest
-
-# Enable bytecode compilation
-ENV UV_COMPILE_BYTECODE=1
-
-# Copy from the cache instead of linking since it's a mounted volume
-ENV UV_LINK_MODE=copy
-
-# Uncomment if you wish to print a summary of the features available in the base image
-# ENV PCC_LOG_FEATURES_SUMMARY=true
-
-# Install the project's dependencies using the lockfile and settings
+# Override with a tested image digest when producing a release.
+ARG PYTHON_IMAGE=python:3.12-slim-bookworm
+FROM ${PYTHON_IMAGE} AS build
+COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /bin/uv
+WORKDIR /app
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --locked --no-install-project --no-dev
 
-# Copy the application code
-COPY ./bot.py ./voice_pipeline.py ./config.yaml ./
+FROM ${PYTHON_IMAGE} AS runtime
+RUN apt-get update \
+    && apt-get install --no-install-recommends -y ca-certificates libgomp1 libsndfile1 libespeak-ng1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home appuser
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY *.py config.yaml ./
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+USER appuser
 
-# Run the standalone WebRTC server instead of the base image's cloud launcher.
+# Persist /home/appuser/.cache across restarts to reuse downloaded voice models.
 EXPOSE 7860
-ENTRYPOINT []
-CMD ["uv", "run", "--no-sync", "bot.py", "--host", "0.0.0.0"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/status', timeout=4)"
+CMD ["python", "bot.py", "--host", "0.0.0.0"]

@@ -1,6 +1,7 @@
 """Transport CLI contracts without loading models or opening audio devices."""
 
 import contextlib
+import importlib.util
 import io
 import subprocess
 import sys
@@ -11,6 +12,8 @@ from unittest.mock import AsyncMock, patch
 from pipecat.runner.types import SmallWebRTCRunnerArguments
 
 import bot
+
+HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
 
 class TransportSelectionTests(unittest.TestCase):
@@ -41,15 +44,16 @@ class TransportSelectionTests(unittest.TestCase):
                 bot.main()
                 runner.assert_called_once_with()
 
+    @unittest.skipUnless(HAS_LOCAL_AUDIO, "Install --extra local for PortAudio tests")
     def test_local_uses_shared_pipeline_without_starting_web_server(self):
-        transport = object()
+        transport = SimpleNamespace(close=lambda: None)
         config = bot.load_config()
         with (
             patch.object(sys, "argv", ["bot.py", "-t", "local"]),
             patch.object(bot, "load_config", return_value=config),
             patch.object(bot, "configure_logging"),
             patch(
-                "pipecat.transports.local.audio.LocalAudioTransport", return_value=transport
+                "local_audio.ValidatedLocalAudioTransport", return_value=transport
             ) as local_transport,
             patch.object(bot, "run_bot", new_callable=AsyncMock) as run_bot,
             patch("pipecat.runner.run.main") as runner,
@@ -90,6 +94,19 @@ class TransportSelectionTests(unittest.TestCase):
 
 
 class WebRTCLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cleanup_failure_does_not_replace_the_original_model_error(self):
+        connection = SimpleNamespace(disconnect=AsyncMock(side_effect=OSError("peer close")))
+        args = SmallWebRTCRunnerArguments(webrtc_connection=connection)
+        with (
+            patch("pipecat.transports.smallwebrtc.transport.SmallWebRTCTransport"),
+            patch.object(bot, "configure_logging"),
+            patch.object(bot.logger, "exception"),
+            patch.object(bot, "run_bot", new_callable=AsyncMock, side_effect=RuntimeError("model")),
+            self.assertRaisesRegex(RuntimeError, "model"),
+        ):
+            await bot.bot(args)
+        connection.disconnect.assert_awaited_once()
+
     async def test_model_startup_failure_closes_the_peer(self):
         connection = SimpleNamespace(disconnect=AsyncMock())
         args = SmallWebRTCRunnerArguments(webrtc_connection=connection)
