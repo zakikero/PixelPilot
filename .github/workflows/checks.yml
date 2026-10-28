@@ -1,0 +1,42 @@
+name: Python checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - python: "3.11"
+            extras: ""
+          - python: "3.12"
+            extras: "--extra local --extra isolation"
+          - python: "3.13"
+            extras: ""
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.12.10"
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - name: Install optional audio build requirements
+        if: matrix.extras != ''
+        run: sudo apt-get update && sudo apt-get install -y portaudio19-dev
+      - run: uv sync --locked ${{ matrix.extras }}
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Check types with all supported transport dependencies
+        if: matrix.extras != ''
+        run: uv run --no-sync pyright

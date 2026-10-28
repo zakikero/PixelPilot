@@ -1,0 +1,35 @@
+{
+  "scope": "One synthetic French target plus English interferer at equal RMS; no room reverberation, physical mic, or real crowd",
+  "voxlock_version": "1.2.0",
+  "model_revision": "2413b292bc2c337bfc19a9802aaf3e011e68e9c4",
+  "precision": "int8",
+  "threads": 2,
+  "reference_seconds": 5.184,
+  "mixture_seconds": 9.232,
+  "filter_input_seconds": 9.74,
+  "model_start_seconds": 0.279,
+  "filter_processing_seconds": 4.72,
+  "filter_real_time_factor": 0.485,
+  "whisper_model": "base",
+  "forced_language": "fr",
+  "transcripts": {
+    "clean": {
+      "text": "Bonjour, NcWolf, je voudrais jouer à NcWolf Reborn, explique les commandes et comment commencer la partie.",
+      "word_errors": 4,
+      "reference_words": 18,
+      "word_error_rate": 0.222
+    },
+    "mixed": {
+      "text": "En jour, cette conversation ne voudrait jouer à l'aisee ou le fleur de rebord, et ce qui les commence est comment commencer la part.",
+      "word_errors": 19,
+      "reference_words": 18,
+      "word_error_rate": 1.056
+    },
+    "isolated": {
+      "text": "Bonjour, NC Wolf, je voudrais jouer à NC Wolf Reborn, explique les commandes et comment commencer la partie.",
+      "word_errors": 2,
+      "reference_words": 18,
+      "word_error_rate": 0.111
+    }
+  }
+}

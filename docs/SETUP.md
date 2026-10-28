@@ -40,22 +40,45 @@ From the repository root:
 
 ```bash
 cd bot
-uv sync
+uv sync --locked
 cp .env.example .env
 ```
 
-`uv sync` installs every Python requirement declared in `bot/pyproject.toml`,
-including Pipecat, faster-whisper, PyAudio, sounddevice, Kokoro, Ollama
-support, and the local audio transport. Run the remaining commands from the
-`bot` directory.
+`uv sync --locked` installs the browser pipeline: Pipecat, Faster Whisper,
+Kokoro, and Ollama support. Local PortAudio and RNNoise dependencies are optional:
+
+```bash
+uv sync --locked --extra local
+```
+
+Use `uv run --extra local ...` for local audio commands. Plain `uv run` selects
+the browser dependencies and can remove optional packages during synchronization.
+The device utility uses the same PyAudio binding as the local transport.
+Run the remaining commands from the `bot` directory.
 
 Non-secret settings such as model names, audio device selection, and CUDA/CPU
-mode are stored in `bot/config.yaml`. Edit that file when changing the local
-setup. The `.env` file is reserved for optional environment-specific overrides
-and secrets.
+mode are stored in `bot/config.yaml`. The loader validates required sections,
+types, finite numeric limits, wake phrases, and CPU/compute compatibility.
+`--config /path/config.yaml` or `PIXELPILOT_CONFIG` selects another configuration.
+`OLLAMA_BASE_URL` overrides `ollama.host`; `LOG_LEVEL` overrides the log level.
+Process environment variables take precedence over `bot/.env`.
 
-The default environment uses Whisper, Kokoro's `af_heart` voice, and the local
-Ollama `llama3.2:3b` model.
+The default environment uses Whisper, Kokoro's French `ff_siwis` voice with
+`language: fr-FR`, and the local Ollama `llama3.2:3b` model. `ff_siwis` is the
+only French voice in [Kokoro's official voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md#french).
+The English `af_heart` / `en-US` alternative is commented out in `config.yaml`.
+
+The standard profile keeps Whisper `large-v3-turbo`. To use the smaller
+multilingual `base` recognizer on CPU INT8:
+
+```bash
+uv run bot.py --profile compact
+```
+
+`PIXELPILOT_PROFILE=compact` is equivalent. The profile changes recognition,
+not the configured Ollama model. Compare game names, accents, and background
+noise before selecting it for a cabinet. Its first run downloads the model
+if it is not cached; selecting a profile does not delete other cached models.
 
 ## Set up Ollama
 
@@ -83,6 +106,7 @@ Verify that the server is responding and the model is available:
 ```bash
 curl http://localhost:11434/api/tags
 ollama list
+uv run bot.py --check
 ```
 
 The bot connects to Ollama at `http://localhost:11434/v1`, as configured in
@@ -121,7 +145,7 @@ Expose those libraries to the current shell and verify CUDA through
 ```bash
 CUDA_LIB_DIRS="$(find "$PWD/.venv/lib" -type d \( -path '*/nvidia/cublas/lib' -o -path '*/nvidia/cudnn/lib' \) -print | paste -sd:)"
 export LD_LIBRARY_PATH="${CUDA_LIB_DIRS}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-uv run python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
+uv run --no-sync python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
 ```
 
 The command must print at least `1`. If `nvidia-smi` fails, follow the GPU
@@ -138,7 +162,10 @@ whisper:
 ```
 
 If the required CUDA libraries are unavailable, set these values to
-`device: cpu` and `compute_type: int8` in `config.yaml`.
+`device: cpu` and `compute_type: int8` in `config.yaml`. Packages installed with
+`uv pip install` are not declared dependencies and an exact `uv sync` can remove
+them. Use `uv run --no-sync` with this manually provisioned GPU environment, or
+declare and lock a tested CUDA dependency group before deployment.
 
 Download the configured Whisper model before the first conversation:
 
@@ -166,7 +193,7 @@ From the `bot` directory, select a transport:
 | --- | --- |
 | `uv run bot.py` | Browser over SmallWebRTC (default) |
 | `uv run bot.py -t webrtc` | Browser over SmallWebRTC (explicit) |
-| `uv run bot.py -t local` | Host microphone and speakers |
+| `uv run --extra local bot.py -t local` | Host microphone and speakers |
 
 Both transports use the same Whisper → Ollama → Kokoro pipeline. Stop the
 running bot before starting it in the other mode.
@@ -177,17 +204,18 @@ access. Select audio devices in the browser; the `audio` indexes in
 audio while the bot runs in WSL.
 
 Each WebRTC connection creates a fresh conversation and loads its own models.
-Use one browser session at a time on a laptop. Disconnecting stops that session
+Only one starting or active browser session is admitted per process. A second
+peer is disconnected without constructing another model pipeline. Disconnecting stops that session
 while leaving the HTTP server available for a new connection.
 
 For local audio, inspect the host's devices first:
 
 ```bash
-uv run audio_devices.py
+uv run --extra local audio_devices.py
 ```
 
 Set `audio.input_device_index` and `audio.output_device_index` in
-[config.yaml](../bot/config.yaml) before running `uv run bot.py -t local`.
+[config.yaml](../bot/config.yaml) before running `uv run --extra local bot.py -t local`.
 
 On WSLg, successful PortAudio discovery can print ALSA/JACK errors while
 probing unused backends, even when microphone input and replies work. This is
@@ -237,7 +265,8 @@ development runner is not an authenticated public deployment.
 1. Start Ollama, then run `uv run bot.py` (WebRTC is the default).
 2. Open `/client/`, connect, and grant microphone access.
 3. Say a configured wake phrase followed by "introduce yourself". Check the
-   transcript and listen for a Kokoro reply through the browser.
+   reply through the browser. For transcript logs, set `logging.log_conversations`
+   to `true` and use `LOG_LEVEL=DEBUG`. Upstream DEBUG logs can also include prompts.
 4. Disconnect. The terminal should report that the conversation is stopping.
 5. Reconnect and ask another question to check that a fresh session works.
 
@@ -245,7 +274,96 @@ For the transport-selection and startup-failure regression tests:
 
 ```bash
 uv run python -m unittest discover -s tests -v
+uv run --extra local python -m unittest discover -s tests -v
+uv run --no-sync ruff check .
+uv run --no-sync ruff format --check .
+uv run --no-sync pyright
 ```
+
+The tests inject inference failures, stalled HTTP streams, cancellation, busy
+sessions, invalid settings, and local device/write failures without downloading
+models or opening physical audio devices. The GitHub Actions workflow runs both
+dependency selections; the local audio selection also runs type checks.
+
+For a real synthetic speech turn with cached models and a running Ollama server:
+
+```bash
+HF_HUB_OFFLINE=1 uv run verify_runtime.py --profile compact
+```
+
+`--ollama-model MODEL` tests another installed model without editing `config.yaml`.
+The replay uses the real VAD, wake phrase, Whisper, Ollama, Kokoro, and output
+buffering. It captures audio in memory and does not access a microphone or
+speaker. Its response delay is a software estimate from one synthetic utterance;
+it excludes WebRTC media and does not establish real-world recognition accuracy.
+The report also gives a deterministic HTTP fixture command for isolating speech
+plumbing when the real model server cannot complete an inference. That check
+uses a fixed reply and is labelled separately from real Ollama verification.
+
+## Runtime limits and recovery
+
+For background conversations and microphones a metre or more from the player,
+see [speech in noisy rooms](NOISY_SPEECH.md). `audio.input_filter` selects one
+server filter for either transport: `auto` preserves the previous behavior,
+`none` bypasses server filtering, `rnnoise` suppresses room noise, and `voxlock`
+isolates a player using an explicit clean voice sample. Browser RNNoise uses
+`--extra denoise`; VoxLock uses `--extra isolation`. Local voice isolation needs
+both `--extra local --extra isolation`.
+
+The default silence-based turn strategy uses one upstream Silero detector.
+`turns.stop_strategy: smart_turn` restores semantic turn detection when its
+additional model inference is acceptable. `turns.speech_timeout_secs` controls
+the silence policy; the wake timeout is a separate inactivity window.
+
+Whisper allows one running inference and two pending segments, with a
+30-second limit on continuous speech. Overload ends the session with an explicit
+failure instead of silently discarding words or continuing to allocate memory.
+Increase these limits deliberately for longer dictation or slower hardware.
+Backlogged transcripts are combined, up to three segments by default, so a slow
+recognizer can deliver a queued wake phrase and its question together. The
+supplied wake list accepts the observed `hey see wolf` spelling as well as
+`hey Sea wolf`.
+
+Ollama has a 3-second connect timeout, 15-second per-I/O timeout, one initial
+request retry, and a 60-second deadline for the complete streamed generation.
+It does not replay a partially streamed reply. Adjust these for cold and warm
+target-machine measurements. The 90-second heartbeat window must exceed the
+generation deadline by at least five seconds.
+
+Prompts keep at most 24 messages and 24,000 serialized characters at each
+generation request. Old complete user turns are discarded together, including
+tool exchanges. An oversized newest turn is rejected. These are history limits,
+not exact tokenizer counts or a complete bound on native model memory.
+
+Local listening has no inactivity expiry. Browser expiry defaults to 300 seconds
+and can be disabled with `runtime.webrtc_idle_timeout_secs: null`. An unusable
+processor or missing heartbeat cancels the session; local mode exits unsuccessfully
+after cleanup. The browser server remains available for a new connection.
+
+Service metrics are collected by default; `LOG_LEVEL=DEBUG` prints them. See
+[the optimization report](OPTIMIZATION_REPORT.md) for evidence and limitations.
+The optional [systemd user service](../deploy/pixelpilot.service) adds bounded
+process restarts. Adjust its paths, validate local audio, then install it manually
+if desired; it is not installed by the project.
+
+## Container
+
+The Dockerfile builds a browser-only Python slim image. From the repository root:
+
+```bash
+docker build -t pixelpilot bot
+docker run --rm -p 7860:7860 \
+  --add-host=host.docker.internal:host-gateway \
+  -e OLLAMA_BASE_URL=http://host.docker.internal:11434/v1 \
+  -v pixelpilot-cache:/home/appuser/.cache pixelpilot
+```
+
+The configured model must exist on the reachable Ollama server. The named cache
+volume reuses model downloads between containers. The image health check probes
+HTTP liveness at `/status`; `--check` separately verifies model inventory. Neither
+proves successful inference. Pin a tested `PYTHON_IMAGE` digest for a release.
+The image has not been built or tested in the optimization environment because
+Docker Desktop integration is unavailable in WSL.
 
 ## Pipecat Context Hub (optional)
 

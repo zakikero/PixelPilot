@@ -4,12 +4,20 @@ version = "0.1.0"
 description = "PixelPilot voice assistant with WebRTC and local audio"
 requires-python = ">=3.11"
 dependencies = [
+    "httpx>=0.28.1,<1",
     "loguru>=0.7.3,<1",
-    "pipecat-ai[kokoro,local,openai,rnnoise,runner,silero,webrtc,whisper]==1.12.0",
+    "numpy>=2.2,<3",
+    "openai>=2,<3",
+    "pipecat-ai[kokoro,openai,runner,silero,webrtc,whisper]==1.12.0",
+    "pydantic>=2.10,<3",
     "python-dotenv>=1.0,<2",
     "pyyaml>=6.0.2",
-    "sounddevice>=0.5.6",
 ]
+
+[project.optional-dependencies]
+local = ["pipecat-ai[local,rnnoise]==1.12.0"]
+denoise = ["pipecat-ai[rnnoise]==1.12.0"]
+isolation = ["voxlock==1.2.0"]
 
 [dependency-groups]
 dev = [
@@ -20,4 +28,8 @@ dev = [
 [tool.ruff]
 line-length = 100
 [tool.ruff.lint]
-select = ["I", "UP"]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
