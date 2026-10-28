@@ -63,8 +63,10 @@ types, finite numeric limits, wake phrases, and CPU/compute compatibility.
 `OLLAMA_BASE_URL` overrides `ollama.host`; `LOG_LEVEL` overrides the log level.
 Process environment variables take precedence over `bot/.env`.
 
-The default environment uses Whisper, Kokoro's `af_heart` voice, and the local
-Ollama `llama3.2:3b` model.
+The default environment uses Whisper, Kokoro's French `ff_siwis` voice with
+`language: fr-FR`, and the local Ollama `llama3.2:3b` model. `ff_siwis` is the
+only French voice in [Kokoro's official voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md#french).
+The English `af_heart` / `en-US` alternative is commented out in `config.yaml`.
 
 The standard profile keeps Whisper `large-v3-turbo`. To use the smaller
 multilingual `base` recognizer on CPU INT8:

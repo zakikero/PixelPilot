@@ -74,8 +74,11 @@ ollama:
   max_retries: 1
 
 kokoro:
-  voice: af_heart
-  language: en-US
+  voice: ff_siwis # French (female)
+  language: fr-FR
+  # English alternative:
+  # voice: af_heart
+  # language: en-US
   speed: 1.0
 
 wake:
