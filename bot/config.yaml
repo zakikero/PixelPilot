@@ -82,7 +82,7 @@ kokoro:
   speed: 1.0
 
 wake:
-  enabled: true # Set to false to listen without a wake phrase.
+  enabled: false # Set to false to listen without a wake phrase.
   # "see" is an observed transcription of the same spoken name in compact mode.
   phrases: ["hey Sea wolf", "hey see wolf", "ok Sea wolf", "wake up Sea wolf"]
   timeout: 5.0
