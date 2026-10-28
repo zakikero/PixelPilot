@@ -17,7 +17,7 @@ jobs:
           - python: "3.11"
             extras: ""
           - python: "3.12"
-            extras: "--extra local"
+            extras: "--extra local --extra isolation"
           - python: "3.13"
             extras: ""
     defaults:

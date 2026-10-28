@@ -16,6 +16,8 @@ dependencies = [
 
 [project.optional-dependencies]
 local = ["pipecat-ai[local,rnnoise]==1.12.0"]
+denoise = ["pipecat-ai[rnnoise]==1.12.0"]
+isolation = ["voxlock==1.2.0"]
 
 [dependency-groups]
 dev = [

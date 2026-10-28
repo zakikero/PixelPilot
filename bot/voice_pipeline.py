@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.observers.loggers.llm_log_observer import LLMLogObserver
 from pipecat.observers.loggers.metrics_log_observer import MetricsLogObserver
 from pipecat.observers.loggers.transcription_log_observer import TranscriptionLogObserver
@@ -96,7 +97,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
         )
     )
     cleanup.push_async_callback(tts.cleanup)
-    vad = await _load_in_thread(SileroVADAnalyzer)
+    vad = await _load_in_thread(lambda: SileroVADAnalyzer(params=VADParams(**config["vad"])))
     cleanup.push_async_callback(vad.cleanup)
 
     llm = BoundedOllamaLLMService(

@@ -29,6 +29,7 @@ from pipecat.transports.base_input import BaseInputTransport
 from pipecat.transports.base_output import BaseOutputTransport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 
+from audio_filters import build_input_filter
 from settings import load_config
 from voice_pipeline import _load_in_thread, run_bot
 
@@ -88,15 +89,18 @@ class CaptureOutput(BaseOutputTransport):
 
 
 class ReplayTransport(BaseTransport):
-    def __init__(self, pcm):
+    def __init__(self, pcm, audio_filter=None):
         super().__init__()
         params = TransportParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
             audio_out_auto_silence=False,
+            audio_in_filter=audio_filter,
         )
         self.source = ReplayInput(params, pcm)
         self.sink = CaptureOutput(params)
+        if audio_filter is not None:
+            audio_filter.bind_processor(self.source)
 
     def input(self):
         return self.source
@@ -124,7 +128,7 @@ async def verify(config):
         await fixture.cleanup()
     del fixture
 
-    transport = ReplayTransport(pcm)
+    transport = ReplayTransport(pcm, build_input_filter(config["audio"], "webrtc"))
     gaps = []
 
     async def monitor_loop():

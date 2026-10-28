@@ -3,6 +3,20 @@ audio:
   input_device_index: 5
   output_device_index: 3
   noise_reduction: true
+  # auto: RNNoise in local mode, browser processing in WebRTC mode.
+  # rnnoise: explicitly filter either transport. voxlock: isolate an enrolled player.
+  input_filter: auto
+  speaker_sample: null # Relative to bot/ or absolute; clean 3–30 second recording.
+  isolation_model_dir: null # null uses VoxLock's pinned Hugging Face model cache.
+  isolation_chunk_ms: 80
+  isolation_threads: 2
+
+vad:
+  # Speech detection only: these do not identify which person is speaking.
+  confidence: 0.7
+  min_volume: 0.6
+  start_secs: 0.2
+  stop_secs: 0.2
 
 whisper:
   model: large-v3-turbo

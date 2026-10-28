@@ -23,6 +23,27 @@ class AudioSettings(SettingsModel):
     input_device_index: Annotated[int, Field(ge=0)] | None = None
     output_device_index: Annotated[int, Field(ge=0)] | None = None
     noise_reduction: bool = True
+    input_filter: Literal["auto", "none", "rnnoise", "voxlock"] = "auto"
+    # A clean recording of the current player's voice; never auto-enroll a crowd.
+    speaker_sample: Nonblank | None = None
+    isolation_model_dir: Nonblank | None = None
+    isolation_chunk_ms: Annotated[int, Field(ge=40, le=320, multiple_of=8)] = 80
+    isolation_threads: Annotated[int, Field(ge=1, le=8)] = 2
+
+    @model_validator(mode="after")
+    def reference_for_isolation(self):
+        if self.input_filter == "voxlock" and not self.speaker_sample:
+            raise ValueError(
+                "audio.speaker_sample must name a clean 3–30 second recording for voxlock"
+            )
+        return self
+
+
+class VADSettings(SettingsModel):
+    confidence: Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)] = 0.7
+    min_volume: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] = 0.6
+    start_secs: Annotated[Positive, Field(ge=0.032, le=1)] = 0.2
+    stop_secs: Annotated[Positive, Field(ge=0.032, le=2)] = 0.2
 
 
 class WhisperSettings(SettingsModel):
@@ -132,6 +153,7 @@ class RuntimeSettings(SettingsModel):
 
 class BotSettings(SettingsModel):
     audio: AudioSettings = Field(default_factory=AudioSettings)
+    vad: VADSettings = Field(default_factory=VADSettings)
     whisper: WhisperSettings
     ollama: OllamaSettings
     kokoro: KokoroSettings

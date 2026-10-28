@@ -51,6 +51,7 @@ shared conversation pipeline.
 
 ## Documentation
 
+- [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
 - [Performance](docs/PERFORMANCE.md) — latency measurements and optimization ideas.

@@ -300,6 +300,14 @@ uses a fixed reply and is labelled separately from real Ollama verification.
 
 ## Runtime limits and recovery
 
+For background conversations and microphones a metre or more from the player,
+see [speech in noisy rooms](NOISY_SPEECH.md). `audio.input_filter` selects one
+server filter for either transport: `auto` preserves the previous behavior,
+`none` bypasses server filtering, `rnnoise` suppresses room noise, and `voxlock`
+isolates a player using an explicit clean voice sample. Browser RNNoise uses
+`--extra denoise`; VoxLock uses `--extra isolation`. Local voice isolation needs
+both `--extra local --extra isolation`.
+
 The default silence-based turn strategy uses one upstream Silero detector.
 `turns.stop_strategy: smart_turn` restores semantic turn detection when its
 additional model inference is acceptable. `turns.speech_timeout_secs` controls

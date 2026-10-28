@@ -49,6 +49,13 @@ class ConfigTests(unittest.TestCase):
             ("ollama", "host", "http://localhost:11434"),
             ("kokoro", "speed", 3.0),
             ("audio", "input_device_index", -1),
+            ("audio", "input_filter", "unknown"),
+            ("audio", "isolation_threads", 0),
+            ("audio", "isolation_chunk_ms", 10),
+            ("vad", "confidence", 1.1),
+            ("vad", "min_volume", -0.1),
+            ("vad", "start_secs", 0.0),
+            ("vad", "stop_secs", float("nan")),
             ("runtime", "heartbeat_timeout_secs", 1.0),
         ]
         for section, field, value in cases:
@@ -92,6 +99,26 @@ class ConfigTests(unittest.TestCase):
         self.config["runtime"]["heartbeat_timeout_secs"] = 30.0
         with self.assertRaisesRegex(ValueError, "heartbeat_timeout_secs.*turn_timeout_secs"):
             self.load(self.config)
+
+    def test_voice_isolation_requires_an_explicit_player_reference(self):
+        self.config["audio"]["input_filter"] = "voxlock"
+        with self.assertRaisesRegex(ValueError, "audio.speaker_sample"):
+            self.load(self.config)
+
+    def test_older_settings_preserve_filter_and_vad_defaults(self):
+        self.config.pop("vad")
+        self.config["audio"] = {"noise_reduction": True}
+        config = self.load(self.config)
+        self.assertEqual(config["audio"]["input_filter"], "auto")
+        self.assertEqual(
+            config["vad"],
+            {
+                "confidence": 0.7,
+                "min_volume": 0.6,
+                "start_secs": 0.2,
+                "stop_secs": 0.2,
+            },
+        )
 
     def test_compact_profile_is_opt_in_and_keeps_multilingual_recognition(self):
         self.assertEqual(self.load(self.config)["whisper"]["model"], "large-v3-turbo")

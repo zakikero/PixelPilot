@@ -225,4 +225,8 @@ __marimo__/
 *.eval.log
 *.debug.log
 
+# Private speaker references and generated noisy-room evaluation audio
+bot/.voice-samples/
+bot/.speech-eval/
+
 # Node.js (client/)

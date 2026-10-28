@@ -68,6 +68,8 @@ async def bot(runner_args: RunnerArguments) -> None:
     from pipecat.transports.base_transport import TransportParams
     from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
+    from audio_filters import build_input_filter
+
     if not isinstance(runner_args, SmallWebRTCRunnerArguments):
         raise ValueError("PixelPilot supports WebRTC and local audio only.")
 
@@ -75,10 +77,17 @@ async def bot(runner_args: RunnerArguments) -> None:
         with session_slot():
             config = load_config()
             configure_logging(config)
+            audio_filter = build_input_filter(config["audio"], "webrtc")
             transport = SmallWebRTCTransport(
                 webrtc_connection=runner_args.webrtc_connection,
-                params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+                params=TransportParams(
+                    audio_in_enabled=True,
+                    audio_out_enabled=True,
+                    audio_in_filter=audio_filter,
+                ),
             )
+            if audio_filter is not None:
+                audio_filter.bind_processor(transport.input())
             await run_bot(transport, runner_args, config)
     except SessionBusyError as error:
         logger.warning("{}", error)
@@ -100,6 +109,8 @@ async def run_local_bot() -> None:
     """Use the host devices and RNNoise with the same conversation pipeline."""
     from pipecat.runner.types import RunnerArguments
 
+    from audio_filters import build_input_filter
+
     try:
         from local_audio import LocalAudioTransportParams, ValidatedLocalAudioTransport
     except ImportError as error:
@@ -107,11 +118,7 @@ async def run_local_bot() -> None:
 
     config = load_config()
     configure_logging(config)
-    audio_filter = None
-    if config["audio"]["noise_reduction"]:
-        from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
-
-        audio_filter = RNNoiseFilter()
+    audio_filter = build_input_filter(config["audio"], "local")
     with _quiet_audio_probe():
         transport = ValidatedLocalAudioTransport(
             LocalAudioTransportParams(
@@ -122,6 +129,8 @@ async def run_local_bot() -> None:
                 output_device_index=config["audio"]["output_device_index"],
             )
         )
+    if audio_filter is not None:
+        audio_filter.bind_processor(transport.input())
     runner_args = RunnerArguments()
     runner_args.handle_sigint = True
     runner_args.handle_sigterm = True

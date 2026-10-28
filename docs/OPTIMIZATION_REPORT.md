@@ -1,5 +1,9 @@
 # PixelPilot optimization and reliability report
 
+Follow-up: [speech in noisy rooms](NOISY_SPEECH.md) covers the later optional
+voice-isolation backend and competing-speaker tests. Measurements below describe
+the original optimization change; the optional model adds a separate cache.
+
 Review and implementation date: **2026-10-27**.
 Branch: **`optimize/pipecat-efficiency-resilience`**.
 Base revision: **`1687b1d`**, the fetched `origin/main` at the start of this work.

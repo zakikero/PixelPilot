@@ -46,7 +46,7 @@ class TransportSelectionTests(unittest.TestCase):
 
     @unittest.skipUnless(HAS_LOCAL_AUDIO, "Install --extra local for PortAudio tests")
     def test_local_uses_shared_pipeline_without_starting_web_server(self):
-        transport = SimpleNamespace(close=lambda: None)
+        transport = SimpleNamespace(close=lambda: None, input=lambda: object())
         config = bot.load_config()
         with (
             patch.object(sys, "argv", ["bot.py", "-t", "local"]),
