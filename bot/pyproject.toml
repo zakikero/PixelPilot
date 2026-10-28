@@ -18,6 +18,11 @@ dependencies = [
 local = ["pipecat-ai[local,rnnoise]==1.12.0"]
 denoise = ["pipecat-ai[rnnoise]==1.12.0"]
 isolation = ["voxlock==1.2.0"]
+# CUDA 12 runtime libraries for Whisper's `device: cuda` (CTranslate2 4.x needs cuDNN 9).
+cuda = [
+    "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'linux' or sys_platform == 'win32'",
+    "nvidia-cudnn-cu12>=9.1,<10; sys_platform == 'linux' or sys_platform == 'win32'",
+]
 
 [dependency-groups]
 dev = [

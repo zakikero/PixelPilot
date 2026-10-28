@@ -16,7 +16,7 @@ running. From the repository root:
 
 ```bash
 cd bot
-uv sync --locked
+uv sync --locked --extra cuda   # Omit --extra cuda and set Whisper to CPU without an NVIDIA GPU
 cp .env.example .env
 ollama pull llama3.2:3b
 ```
@@ -31,9 +31,9 @@ optional secrets and environment overrides in
 From `bot/`:
 
 ```bash
-uv run bot.py             # WebRTC (default)
-uv run bot.py --profile compact  # Smaller multilingual Whisper, CPU INT8
-uv run --extra local bot.py -t local # Host microphone and speakers
+uv run --extra cuda bot.py             # WebRTC (default), Whisper on the GPU
+uv run bot.py --profile compact        # Smaller multilingual Whisper, CPU INT8
+uv run --extra cuda --extra local bot.py -t local # Host microphone and speakers
 ```
 
 For WebRTC, open **http://localhost:7860/client/**, connect, and allow microphone

@@ -9,8 +9,12 @@ Recheck these overrides before changing the Pipecat pin.
 """
 
 import asyncio
+import ctypes
+import os
+import sys
 from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, cast
 
 import httpx
@@ -28,11 +32,54 @@ from pipecat.utils.types import assert_given
 
 from history import trim_history
 
+_CUBLAS = "cublas64_12.dll" if sys.platform == "win32" else "libcublas.so.12"
+
+
+def load_cuda_libraries(required: bool) -> None:
+    """Expose cuBLAS/cuDNN from the `cuda` extra before CTranslate2 needs them.
+
+    CTranslate2 opens them by name at the first transcription, and the wheels are
+    not on the loader's search path. Libraries loaded here, or installed system-wide,
+    satisfy that lookup. `required` fails at startup instead of on the first turn.
+    """
+    try:
+        import nvidia  # pyright: ignore[reportMissingImports]
+
+        roots = [Path(path) for path in nvidia.__path__]
+    except ImportError:
+        roots = []
+    if sys.platform == "win32":
+        for directory in (d for root in roots for d in root.glob("cu*/bin")):
+            os.add_dll_directory(str(directory))
+    else:
+        # cuDNN's sub-libraries depend on each other; retry until no progress.
+        pending = [lib for root in roots for lib in root.glob("cu*/lib/lib*.so.*")]
+        while pending:
+            failed = []
+            for library in pending:
+                try:
+                    ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
+                except OSError:
+                    failed.append(library)
+            if len(failed) == len(pending):
+                break
+            pending = failed
+    if required:
+        try:
+            ctypes.CDLL(_CUBLAS)
+        except OSError as error:
+            raise RuntimeError(
+                "Whisper device 'cuda' needs CUDA 12 libraries: run with `uv run --extra cuda`, "
+                "or set whisper.device: cpu and compute_type: int8"
+            ) from error
+
 
 class ThreadedWhisperSTTService(WhisperSTTService):
     """Serialize inference, including lazy decoding, on one dedicated thread."""
 
     def __init__(self, *, max_segment_secs: float, max_pending_segments: int, **kwargs):
+        if kwargs.get("device") in {"cuda", "auto"}:
+            load_cuda_libraries(required=kwargs["device"] == "cuda")
         super().__init__(**kwargs)
         self._max_segment_secs = max_segment_secs
         self._segment_queue = asyncio.Queue(maxsize=max_pending_segments)

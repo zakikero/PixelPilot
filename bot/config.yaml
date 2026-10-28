@@ -20,8 +20,8 @@ vad:
 
 whisper:
   model: large-v3-turbo
-  device: cpu
-  compute_type: int8
+  device: cuda # Needs `uv run --extra cuda`; use cpu with int8 without an NVIDIA GPU.
+  compute_type: float16
   language: null
   hotwords: null # Optional names to bias recognition; validate with actual recordings.
   max_segment_secs: 30.0

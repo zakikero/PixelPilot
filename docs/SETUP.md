@@ -123,54 +123,39 @@ against the target machine's driver and CUDA requirements.
 
 ### CUDA GPU support
 
-The current `config.yaml` uses CPU inference with INT8. To switch to CUDA on
-WSL, an NVIDIA driver with WSL support must be installed on Windows; the driver
-is not installed by `uv`. First check that the GPU is visible inside WSL:
+`config.yaml` runs Whisper on CUDA with FP16. Ollama selects the GPU on its own
+and is not configured here. On WSL, an NVIDIA driver with WSL support must be
+installed on Windows; the driver is not installed by `uv`. First check that the
+GPU is visible inside WSL:
 
 ```bash
 nvidia-smi
 ```
 
-Install the CUDA libraries used by `faster-whisper` into the project
-environment. These packages are for CUDA 12, which is the runtime expected by
-the current `ctranslate2` dependency:
+The CUDA 12 cuBLAS and cuDNN 9 libraries expected by `ctranslate2` are locked in
+the `cuda` extra. Add it to every `uv sync` and `uv run` command, alongside any
+other extra:
 
 ```bash
-uv pip install "nvidia-cublas-cu12" "nvidia-cudnn-cu12==9.*"
+uv sync --locked --extra cuda
+uv run --extra cuda bot.py
+uv run --extra cuda --extra local bot.py -t local
 ```
 
-Expose those libraries to the current shell and verify CUDA through
-`ctranslate2`:
+The bot loads these libraries itself; `LD_LIBRARY_PATH` is not needed. Without
+the extra, it stops at startup with a message naming it instead of failing on
+the first transcription. On an RTX 4070 Laptop GPU, `large-v3-turbo` transcribed
+5 seconds of audio in about 0.3 seconds, compared with about 6 seconds on CPU INT8.
 
-```bash
-CUDA_LIB_DIRS="$(find "$PWD/.venv/lib" -type d \( -path '*/nvidia/cublas/lib' -o -path '*/nvidia/cudnn/lib' \) -print | paste -sd:)"
-export LD_LIBRARY_PATH="${CUDA_LIB_DIRS}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-uv run --no-sync python -c "import ctranslate2; print(ctranslate2.get_cuda_device_count())"
-```
-
-The command must print at least `1`. If `nvidia-smi` fails, follow the GPU
-diagnostics in [FAILSAFE.md](FAILSAFE.md) to check driver exposure before
-changing the Windows driver. If the CUDA count is zero or the bot reports a
-missing `libcublas.so` or `libcudnn.so`, use the CPU configuration below.
-
-After installing the matching libraries, configure `bot/config.yaml`:
-
-```yaml
-whisper:
-  device: cuda
-  compute_type: float16
-```
-
-If the required CUDA libraries are unavailable, set these values to
-`device: cpu` and `compute_type: int8` in `config.yaml`. Packages installed with
-`uv pip install` are not declared dependencies and an exact `uv sync` can remove
-them. Use `uv run --no-sync` with this manually provisioned GPU environment, or
-declare and lock a tested CUDA dependency group before deployment.
+If `nvidia-smi` fails, follow the GPU diagnostics in [FAILSAFE.md](FAILSAFE.md)
+to check driver exposure before changing the Windows driver. Without a usable
+NVIDIA GPU, set `device: cpu` and `compute_type: int8` in `config.yaml`, or use
+`--profile compact`.
 
 Download the configured Whisper model before the first conversation:
 
 ```bash
-uv run python -c "from faster_whisper import WhisperModel; WhisperModel('large-v3-turbo', device='cuda', compute_type='float16')"
+uv run --extra cuda python -c "from faster_whisper import WhisperModel; WhisperModel('large-v3-turbo', device='cuda', compute_type='float16')"
 ```
 
 For CPU mode, change `device='cuda'` to `device='cpu'` and
