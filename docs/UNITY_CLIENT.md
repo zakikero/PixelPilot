@@ -4,7 +4,7 @@ The native SeaWolf client connects directly to PixelPilot's SmallWebRTC
 transport. On a directly reachable LAN it needs no public hosting, browser,
 WebRTC provider, or public STUN service.
 
-## Paired branch quick start
+## Start Pipecat, then choose the Unity connection mode
 
 Check out `feature/seawolf-pipecat-webrtc` in both repositories. With the existing
 agent dependencies and local model service available, start Pipecat from `bot`:
@@ -13,15 +13,43 @@ agent dependencies and local model service available, start Pipecat from `bot`:
 uv run bot.py
 ```
 
-Then open SeaWolf and press **Play**. No host/port/config flags or Unity address
-editing are required for the same-computer Editor test.
+Use this same command for both test cases. This branch binds SmallWebRTC to
+`0.0.0.0:7860` and automatically selects `config.seawolf.yaml`. The bind address
+accepts connections through the host's available IPv4 interfaces; it is not an
+address to enter in a client. Unity always uses port `7860` and `/api/offer`.
 
-This branch explicitly binds SmallWebRTC to `0.0.0.0:7860` and automatically
-selects `config.seawolf.yaml`. The companion Unity Editor connects to
-`http://127.0.0.1:7860/api/offer`. The binding accepts the loopback connection;
-`0.0.0.0` is not a client destination. Starting the Python server inside WSL and
-playing Unity on the same Windows computer uses WSL's localhost forwarding,
-with the actual WebRTC peer-to-peer media path checked separately.
+In Unity, choose **SeaWolf → Voice → Connection Mode**:
+
+| Unity choice | Where Unity runs | Where Pipecat runs | Client endpoint |
+| --- | --- | --- | --- |
+| **Same Computer** (`SameComputer`) | Editor or desktop player, including PC VR / Quest Link | The same computer | `http://127.0.0.1:7860/api/offer` |
+| **Quest to Laptop (LAN)** (`LocalNetwork`) | Standalone Quest, or an Editor/desktop LAN test client | A separate laptop on the same reachable LAN | `http://LAPTOP_LAN_ADDRESS:7860/api/offer` |
+
+For **Same Computer**, choose the mode and press Play. No address entry is
+needed. A stale saved endpoint cannot redirect this mode to a different host.
+Running the Python server inside WSL and Unity on the same Windows computer
+uses WSL's localhost forwarding; its actual WebRTC media path must still work.
+
+For **Quest to Laptop (LAN)**, set **Lan Server Address** to the laptop's actual
+LAN IP or resolvable local hostname, without a URL scheme, path, or port. The
+Unity Inspector's **Use This Laptop Address** helper can fill it when the Editor
+is running on the same laptop as Pipecat. If multiple network interfaces make
+that choice ambiguous, select the intended address explicitly. It must be the
+laptop's address, not the Quest's address. Save this mode and host in the Unity
+configuration before making the Quest build. The backend needs no different
+mode or startup flags.
+
+A machine-specific IP is not checked into the branch as a universal default.
+Each laptop can receive a different address from its router. `127.0.0.1` always
+refers to the device running the client, so **Same Computer** cannot connect a
+standalone Quest to the laptop.
+
+The selected mode is explicit; the client does not silently force desktop
+clients back to localhost when **Local Network** is selected. Existing JSON
+without a mode keeps the packaged/Inspector choice. Mode-selection controls
+update the saved Unity choice as well as the local runtime mode fields while
+preserving audio preferences. A native headset has its own packaged/runtime
+configuration and does not read the Editor computer's local JSON file.
 
 The dedicated config preserves the conversation through long muted gameplay.
 It is a self-contained snapshot of the ordinary settings with only
@@ -41,23 +69,40 @@ than displacing the existing session.
 
 ## Endpoint and network contract
 
-The ready-to-test Editor pair is fixed to port `7860`, offer path `/api/offer`,
-and same-host loopback. There is no public hosting, external signaling service,
-or public STUN server in this setup. `/status` checks HTTP availability; Unity
-keeps the light yellow until real ICE/data-channel/audio/agent readiness.
+Both modes use the same Pipecat transport, port `7860`, offer path `/api/offer`,
+and RTVI protocol. Only the selected destination host changes. There is no
+public hosting, external signaling service, or public STUN server in this
+setup. `/status` checks HTTP availability; Unity keeps the light yellow until
+real ICE/data-channel/audio/agent readiness.
 
-A physical Quest is a different network host: its `127.0.0.1` refers to the
-headset. The same-computer Editor pairing does not by itself establish physical
-Quest access to WSL-private UDP candidates. The WSL notes below describe that
-remaining deployment boundary; it must not be claimed as tested merely because
-the Windows Editor pair works.
+For a persisted mode override, the named values are `SameComputer` and
+`LocalNetwork`. A minimal LAN example is:
+
+```json
+{
+  "connectionMode": "LocalNetwork",
+  "lanServerAddress": "192.168.1.50"
+}
+```
+
+The address is an example, not the laptop's verified address. Prefer the Unity
+mode controls for routine changes. Old `serverBaseUrl`, `offerPath`, or disabled
+`autoConnect` values cannot redirect the selected mode; the effective endpoint
+is derived from the mode and LAN-host field. Optional audio preferences retain
+their existing behavior.
+
+Selecting **Local Network** establishes which host Unity should contact; it
+does not create a missing network route. The laptop and Quest must have
+reachable TCP signaling and UDP media paths. A physical Quest connection must
+be validated separately from the same-computer Editor connection.
 
 The Unity integration permits insecure HTTP downloads only in the Editor and
 **development builds** (`DevelopmentOnly`). An ordinary release player requires
 an HTTPS server URL with a certificate trusted by that device; do not bypass
 certificate validation. Android development builds additionally use host-scoped
-network-security rules: confirm that the configured LAN host is covered, and
-update/rebuild the development application when its allowed host list changes.
+network-security rules: the selected LAN host is included at build time.
+Changing to a different HTTP host on an installed headset requires rebuilding
+with that host so its scoped policy agrees with the runtime mode.
 There is no blanket always-allowed cleartext policy for release builds.
 
 Allow signaling TCP 7860 and the actual negotiated UDP media paths on the
@@ -127,8 +172,8 @@ connected, an open channel, bot-ready, and an authorized usable local audio path
 
 | Symptom | Check |
 | --- | --- |
-| HTTP unavailable | Server process, bind address, actual LAN IP, TCP port, firewall, Wi-Fi isolation |
-| Offer succeeds but ICE fails | UDP routing/firewall, WSL-private candidates, selected ICE pair; HTTP proxying is insufficient |
+| HTTP unavailable | Selected Unity mode, laptop host in LAN mode, server process, TCP7860, firewall, Wi-Fi isolation |
+| Offer succeeds but ICE fails | UDP routing/firewall, WSL-private candidates, selected ICE pair; changing mode or HTTP proxying is insufficient |
 | No bot-ready | Client-ready envelope/version, model startup or Ollama logs, readiness deadline |
 | busy | Disconnect the other browser/Unity client; the backend admits one session |
 | Muted icon but speech still arrives | Gate real outgoing samples; trackStatus alone is not audio muting |
@@ -141,6 +186,7 @@ more than five minutes, then speak again; check the same intended conversation
 survives. Test disconnect/reconnect and confirm capture remains off after focus
 loss or recovery. An HTTP check or mocked signaling test does not establish
 end-to-end audio interoperability.
+
 ## Paired startup verified on 2026-10-30
 
 A plain `uv run bot.py` launch selected the paired defaults and returned HTTP
@@ -152,3 +198,24 @@ actual initialized pipeline. No model downloads were needed. This established
 real agent connection readiness, not a physical-microphone or spoken-response
 test. The controlled test process was stopped afterward; the pre-existing
 Ollama service was preserved. The backend regression suite passed 67 tests.
+
+## Connection-mode follow-up
+
+The Unity companion now exposes **Same Computer** and **Quest to Laptop (LAN)**
+as explicit choices while this backend keeps one startup command. The earlier
+real localhost verification establishes the same-computer path. It is not proof
+of physical Quest-to-laptop LAN operation. In particular, matching the mode and
+laptop IP alone does not make a WSL NAT guest's UDP candidates routable.
+
+
+Explicit-mode follow-up verified on 2026-10-30: the native Unity client reached
+this actual backend in **LocalNetwork** mode through the private Windows-to-WSL
+interface, completing SDP/ICE, remote audio negotiation, correlated bot-ready,
+and keepalive. A separate **SameComputer** check then passed through loopback.
+Both used prepared silent sources and the unchanged plain backend command;
+physical microphone capture and spoken replies were not exercised. The
+Editor helper also detected the Windows laptop/host's physical LAN interface.
+The private WSL-interface test does **not** establish that a physical Quest on
+the router can reach that interface or its media candidates. The controlled
+test server was stopped after verification; the existing model service was
+left running.

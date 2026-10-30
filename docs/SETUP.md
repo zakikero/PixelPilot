@@ -236,10 +236,14 @@ uv run bot.py --port 7861
 ## Connecting a launcher or another client
 
 On the `feature/seawolf-pipecat-webrtc` companion branches, run `uv run bot.py`
-from `bot`, then press Play in SeaWolf. This branch automatically selects the
-SeaWolf configuration and binds WebRTC on port 7860; the Unity Editor's paired
-endpoint is `http://127.0.0.1:7860/api/offer`. No address or launch-flag setup is
-needed for this same-computer Editor flow. See [the paired quick start](UNITY_CLIENT.md).
+from `bot` for either connection mode. In Unity choose **SeaWolf → Voice →
+Connection Mode → Same Computer** for a client on the same host, or **Quest to
+Laptop (LAN)** for a separate Quest/laptop pair. Same-computer mode uses
+`http://127.0.0.1:7860/api/offer`; LAN mode uses the laptop's selected LAN host
+with the same port/path. This branch automatically selects the SeaWolf profile
+and listens on port 7860, so no different server command is needed. See
+[the two-mode quick start](UNITY_CLIENT.md) for choosing the laptop address,
+Quest build policy, and the required TCP/UDP route.
 
 For the native SeaWolf Unity client, persistent muted sessions, and Quest/LAN
 networking, see [SeaWolf Unity client](UNITY_CLIENT.md).
