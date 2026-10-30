@@ -235,6 +235,10 @@ uv run bot.py --port 7861
 
 ## Connecting a launcher or another client
 
+For the native SeaWolf Unity client, persistent muted sessions, and Quest/LAN
+networking, see [SeaWolf Unity client](UNITY_CLIENT.md).
+
+
 The Pipecat runner provides signaling and the test UI. A custom Pipecat client
 should use `@pipecat-ai/small-webrtc-transport`, paired with this server's
 SmallWebRTC transport. The endpoints are:
