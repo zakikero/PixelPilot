@@ -4,48 +4,53 @@ The native SeaWolf client connects directly to PixelPilot's SmallWebRTC
 transport. On a directly reachable LAN it needs no public hosting, browser,
 WebRTC provider, or public STUN service.
 
-## Start the backend
+## Paired branch quick start
 
-Start Ollama first. From `PixelPilot/bot` on the machine running the models:
-
-```bash
-uv run bot.py -t webrtc --config config.seawolf.yaml --host 0.0.0.0 --port 7860
-```
-
-Unity assumes this service is already running; it does not start Python or
-inference services. The existing compact inference profile can also be used:
+Check out `feature/seawolf-pipecat-webrtc` in both repositories. With the existing
+agent dependencies and local model service available, start Pipecat from `bot`:
 
 ```bash
-uv run bot.py -t webrtc --config config.seawolf.yaml --profile compact --host 0.0.0.0 --port 7860
+uv run bot.py
 ```
 
-`config.seawolf.yaml` is a self-contained snapshot of the default service
-settings with only `runtime.webrtc_idle_timeout_secs` changed to `null`. This
-preserves the conversation through long muted gameplay. Ordinary `config.yaml`
-retains its five-minute idle release policy. Keep service settings in both files
-aligned when tuning. Closing/disconnecting SeaWolf releases its session/models;
-startup, heartbeat, generation, and inference-queue safeguards remain active.
-The supplied config does not require a wake phrase. Audio device indexes apply
-only to the backend's local transport, not Unity's or Quest's microphone.
+Then open SeaWolf and press **Play**. No host/port/config flags or Unity address
+editing are required for the same-computer Editor test.
+
+This branch explicitly binds SmallWebRTC to `0.0.0.0:7860` and automatically
+selects `config.seawolf.yaml`. The companion Unity Editor connects to
+`http://127.0.0.1:7860/api/offer`. The binding accepts the loopback connection;
+`0.0.0.0` is not a client destination. Starting the Python server inside WSL and
+playing Unity on the same Windows computer uses WSL's localhost forwarding,
+with the actual WebRTC peer-to-peer media path checked separately.
+
+The dedicated config preserves the conversation through long muted gameplay.
+It is a self-contained snapshot of the ordinary settings with only
+`runtime.webrtc_idle_timeout_secs` changed to `null`; startup, heartbeat,
+generation, and inference-queue safeguards remain active. No wake phrase is
+required. Host audio device indexes are ignored by the WebRTC client.
+
+Explicit CLI flags remain available for diagnostics, but the paired flow above
+needs none. `-t local` retains ordinary `config.yaml`, and an explicit
+`--config` still selects the requested file. A stale `PIXELPILOT_CONFIG` shell
+or `.env` value does not override the paired branch's no-argument startup.
 
 Only one active/starting session is admitted per process. Disconnect the browser
 test client before connecting SeaWolf. A competing client receives a
 `pixelpilot` / `busy` app message and is disconnected; it should back off rather
 than displacing the existing session.
 
-## Client address and network
+## Endpoint and network contract
 
-Set SeaWolf's `serverBaseUrl` to the backend machine's actual LAN address, for
-example `http://192.168.1.50:7860`. The IP is a placeholder. Prefer a DHCP
-reservation or a local hostname both peers resolve. Both devices should use the
-same router/LAN. `0.0.0.0` is a bind address, not a client destination; a source
-folder is not a URL. `localhost` works only when client and backend share a host.
-On Quest, localhost refers to Quest.
+The ready-to-test Editor pair is fixed to port `7860`, offer path `/api/offer`,
+and same-host loopback. There is no public hosting, external signaling service,
+or public STUN server in this setup. `/status` checks HTTP availability; Unity
+keeps the light yellow until real ICE/data-channel/audio/agent readiness.
 
-Open `http://SERVER_LAN_IP:7860/status` from another device to check HTTP
-reachability. This does not establish model readiness or UDP audio connectivity.
-The browser `/client/` has secure-context rules for microphone access; native
-Unity instead needs its OS microphone authorization and Android HTTP policy.
+A physical Quest is a different network host: its `127.0.0.1` refers to the
+headset. The same-computer Editor pairing does not by itself establish physical
+Quest access to WSL-private UDP candidates. The WSL notes below describe that
+remaining deployment boundary; it must not be claimed as tested merely because
+the Windows Editor pair works.
 
 The Unity integration permits insecure HTTP downloads only in the Editor and
 **development builds** (`DevelopmentOnly`). An ordinary release player requires
@@ -136,3 +141,14 @@ more than five minutes, then speak again; check the same intended conversation
 survives. Test disconnect/reconnect and confirm capture remains off after focus
 loss or recovery. An HTTP check or mocked signaling test does not establish
 end-to-end audio interoperability.
+## Paired startup verified on 2026-10-30
+
+A plain `uv run bot.py` launch selected the paired defaults and returned HTTP
+200 from Windows at `http://127.0.0.1:7860/status`. The native Unity client then
+connected to this real Pipecat process with stale client JSON deliberately set
+to another address and disabled: the paired branch's endpoint won, and SDP/ICE,
+remote audio negotiation, RTVI `bot-ready`, and keepalive passed against the
+actual initialized pipeline. No model downloads were needed. This established
+real agent connection readiness, not a physical-microphone or spoken-response
+test. The controlled test process was stopped afterward; the pre-existing
+Ollama service was preserved. The backend regression suite passed 67 tests.

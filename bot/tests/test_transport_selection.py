@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import unittest
@@ -17,6 +18,53 @@ HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
 
 class TransportSelectionTests(unittest.TestCase):
+    def test_plain_launch_uses_paired_endpoint_and_seawolf_config(self):
+        seen = []
+        with (
+            patch.dict(os.environ, {"PIXELPILOT_CONFIG": "/missing/stale-config.yaml"}),
+            patch.object(sys, "argv", ["bot.py"]),
+            patch("pipecat.runner.run.main", side_effect=lambda: seen.append(sys.argv.copy())),
+        ):
+            bot.main()
+            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.SEA_WOLF_CONFIG))
+            self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
+        self.assertEqual(seen, [["bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860"]])
+
+    def test_explicit_config_is_preserved(self):
+        config_path = bot.BOT_DIR / "config.yaml"
+        with (
+            patch.dict(os.environ),
+            patch.object(sys, "argv", ["bot.py", "--config", str(config_path)]),
+            patch("pipecat.runner.run.main"),
+        ):
+            bot.main()
+            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(config_path))
+            self.assertEqual(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"], 300.0)
+
+    def test_paired_defaults_preserve_runner_override_spellings(self):
+        self.assertEqual(
+            bot.paired_webrtc_options(["--host=127.0.0.1", "--port=7861"]),
+            ["--host=127.0.0.1", "--port=7861"],
+        )
+        self.assertEqual(
+            bot.paired_webrtc_options(["--host", "127.0.0.1"]),
+            ["--port", "7860", "--host", "127.0.0.1"],
+        )
+        self.assertEqual(
+            bot.paired_webrtc_options(["--port=7861"]),
+            ["--host", "0.0.0.0", "--port=7861"],
+        )
+
+    def test_local_launch_retains_ordinary_config(self):
+        with (
+            patch.dict(os.environ),
+            patch.object(sys, "argv", ["bot.py", "-t", "local"]),
+            patch.object(bot, "run_local_bot", new_callable=AsyncMock) as local,
+        ):
+            bot.main()
+            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.BOT_DIR / "config.yaml"))
+            local.assert_awaited_once()
+
     def test_default_is_webrtc_and_runner_options_are_forwarded(self):
         argv = ["bot.py", "--host", "127.0.0.1", "--port", "7861"]
         seen = []

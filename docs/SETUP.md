@@ -235,6 +235,12 @@ uv run bot.py --port 7861
 
 ## Connecting a launcher or another client
 
+On the `feature/seawolf-pipecat-webrtc` companion branches, run `uv run bot.py`
+from `bot`, then press Play in SeaWolf. This branch automatically selects the
+SeaWolf configuration and binds WebRTC on port 7860; the Unity Editor's paired
+endpoint is `http://127.0.0.1:7860/api/offer`. No address or launch-flag setup is
+needed for this same-computer Editor flow. See [the paired quick start](UNITY_CLIENT.md).
+
 For the native SeaWolf Unity client, persistent muted sessions, and Quest/LAN
 networking, see [SeaWolf Unity client](UNITY_CLIENT.md).
 

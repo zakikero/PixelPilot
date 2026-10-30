@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD 2-Clause License
 #
 
-"""Start PixelPilot with browser WebRTC (default) or local microphone audio."""
+"""Start the paired SeaWolf WebRTC agent (default) or local microphone audio."""
 
 from __future__ import annotations
 
@@ -26,6 +26,11 @@ from settings import BOT_DIR, load_config
 
 if TYPE_CHECKING:
     from pipecat.runner.types import RunnerArguments
+
+
+SEA_WOLF_BIND_HOST = "0.0.0.0"
+SEA_WOLF_PORT = 7860
+SEA_WOLF_CONFIG = BOT_DIR / "config.seawolf.yaml"
 
 
 async def run_bot(transport, runner_args, config):
@@ -140,6 +145,16 @@ async def run_local_bot() -> None:
         await asyncio.to_thread(transport.close)
 
 
+def paired_webrtc_options(options: list[str]) -> list[str]:
+    """Pin the companion Unity endpoint without requiring launch flags."""
+    defaults: list[str] = []
+    if not any(value == "--host" or value.startswith("--host=") for value in options):
+        defaults.extend(["--host", SEA_WOLF_BIND_HOST])
+    if not any(value == "--port" or value.startswith("--port=") for value in options):
+        defaults.extend(["--port", str(SEA_WOLF_PORT)])
+    return [*defaults, *options]
+
+
 def main() -> None:
     """Select the audio transport and forward WebRTC server options."""
     parser = argparse.ArgumentParser(
@@ -153,15 +168,21 @@ def main() -> None:
         default="webrtc",
         help="Audio transport (default: webrtc)",
     )
-    parser.add_argument("--config", type=Path, help="YAML configuration file")
+    parser.add_argument(
+        "--config", type=Path, help="YAML configuration (default: config.seawolf.yaml for WebRTC)"
+    )
     parser.add_argument("--profile", choices=["standard", "compact"], help="Inference profile")
     parser.add_argument(
         "--check", action="store_true", help="Validate configuration and Ollama model availability"
     )
     args, runner_options = parser.parse_known_args()
     load_dotenv(BOT_DIR / ".env", override=False)
-    if args.config is not None:
-        os.environ["PIXELPILOT_CONFIG"] = str(args.config.resolve())
+    selected_config = args.config or (
+        SEA_WOLF_CONFIG if args.transport == "webrtc" else BOT_DIR / "config.yaml"
+    )
+    # This feature branch is a paired deployment. A stale shell/.env selection
+    # must not silently restore the ordinary five-minute conversation timeout.
+    os.environ["PIXELPILOT_CONFIG"] = str(selected_config.resolve())
     if args.profile is not None:
         os.environ["PIXELPILOT_PROFILE"] = args.profile
 
@@ -189,7 +210,7 @@ def main() -> None:
 
     original_argv = sys.argv
     try:
-        sys.argv = [sys.argv[0], "-t", "webrtc", *runner_options]
+        sys.argv = [sys.argv[0], "-t", "webrtc", *paired_webrtc_options(runner_options)]
         runner_main()
     finally:
         sys.argv = original_argv
