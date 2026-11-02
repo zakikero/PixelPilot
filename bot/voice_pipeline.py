@@ -14,9 +14,7 @@ from uuid import uuid4
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.observers.loggers.llm_log_observer import LLMLogObserver
 from pipecat.observers.loggers.metrics_log_observer import MetricsLogObserver
-from pipecat.observers.loggers.transcription_log_observer import TranscriptionLogObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -36,6 +34,7 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
+from conversation_logging import attach_conversation_logging
 from services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
 
 
@@ -146,7 +145,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
             )
         ]
 
-    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+    aggregators = LLMContextAggregatorPair(
         LLMContext(),
         user_params=LLMUserAggregatorParams(
             # Reuse the VAD frames produced before segmented Whisper.
@@ -154,6 +153,13 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
         ),
     )
 
+    user_aggregator = aggregators.user()
+    assistant_aggregator = aggregators.assistant()
+    attach_conversation_logging(
+        user_aggregator,
+        assistant_aggregator,
+        enabled=config["logging"]["log_conversations"],
+    )
     pipeline = Pipeline(
         [
             transport.input(),
@@ -189,8 +195,6 @@ async def _run_session(transport, runner_args, config, session_id: str) -> None:
     logging = config["logging"]
     if logging["metrics"]:
         observers.append(MetricsLogObserver())
-    if logging["log_conversations"]:
-        observers.extend([TranscriptionLogObserver(), LLMLogObserver()])
     runtime = config["runtime"]
     worker = PipelineWorker(
         pipeline,

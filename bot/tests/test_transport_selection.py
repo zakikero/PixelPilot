@@ -28,6 +28,7 @@ class TransportSelectionTests(unittest.TestCase):
             bot.main()
             self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.SEA_WOLF_CONFIG))
             self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
+            self.assertTrue(bot.load_config()["logging"]["log_conversations"])
         self.assertEqual(seen, [["bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860"]])
 
     def test_explicit_config_is_preserved(self):
@@ -40,6 +41,7 @@ class TransportSelectionTests(unittest.TestCase):
             bot.main()
             self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(config_path))
             self.assertEqual(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"], 300.0)
+            self.assertFalse(bot.load_config()["logging"]["log_conversations"])
 
     def test_paired_defaults_preserve_runner_override_spellings(self):
         self.assertEqual(

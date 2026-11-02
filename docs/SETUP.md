@@ -396,3 +396,37 @@ Restart VS Code after installation so the MCP server is loaded.
 
 - [Pipecat documentation](https://docs.pipecat.ai/)
 - [Pipecat examples](https://github.com/pipecat-ai/pipecat-examples)
+
+
+## Conversation logs for SeaWolf
+
+Plain `uv run bot.py` selects `bot/config.seawolf.yaml`, which enables readable
+conversation transcripts at the normal INFO log level. Restart the running bot
+after updating the branch/configuration. Keep its terminal open while testing
+Unity or Quest. A typical conversation looks like this (illustrative text):
+
+```text
+2026-11-02 15:20:01.100 | INFO     | session=12ab34cd56ef | USER: "Bonjour, quels jeux sont disponibles ?"
+2026-11-02 15:20:04.200 | INFO     | session=12ab34cd56ef | AGENT: "Tu peux jouer à Sea Wolf Classic, Reborn ou Escape."
+2026-11-02 15:20:08.300 | INFO     | session=12ab34cd56ef | AGENT (interrupted): "Pour commencer..."
+```
+
+`USER` is the finalized recognized text added to the language model's context:
+check this line first when a game name or spoken question is misunderstood.
+`AGENT` is the completed response transcript from the assistant aggregator after
+TTS/transport output, rather than a stream of individual model tokens.
+Interruptions are marked, including interruptions before a complete text segment.
+Kokoro has no word timestamps, so an interrupted transcript can omit a partially
+played sentence; these logs do not prove that the headset speaker was audible.
+
+Each line has a timestamp and session ID; startup logs use `session=-` until a
+conversation exists. Newlines and control characters in transcript text are
+escaped so one turn remains one terminal line. This feature does not write audio
+recordings, create transcript files, or dump the model's complete context/system
+instructions. DEBUG service logs can be more verbose; INFO is sufficient here.
+
+To turn these transcript lines off, set `logging.log_conversations: false` in
+`bot/config.seawolf.yaml` and restart the bot. The ordinary `bot/config.yaml`
+retains its default false; enable the same setting there for `-t local` or an
+explicit alternate configuration. `LOG_LEVEL=WARNING` or higher hides INFO
+transcripts even when conversation logging is enabled.

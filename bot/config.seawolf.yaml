@@ -1,6 +1,7 @@
 # SeaWolf native Unity deployment: persistent, explicitly muted client sessions.
 # Self-contained snapshot of config.yaml; keep service settings aligned when tuning.
-# Only the WebRTC idle policy differs; heartbeat/startup/generation safeguards remain.
+# WebRTC stays connected while muted, with readable conversation logs enabled.
+# Heartbeat/startup/generation safeguards remain aligned with the ordinary profile.
 
 # Host device indexes are used only with -t local; WebRTC uses browser devices.
 audio:
@@ -93,7 +94,7 @@ wake:
 
 logging:
   level: INFO
-  log_conversations: false
+  log_conversations: true # INFO-level USER/AGENT transcripts for SeaWolf testing.
   metrics: true # Service metrics are printed at DEBUG; this enables collection.
 
 turns:

@@ -25,6 +25,7 @@ from session_guard import SessionBusyError, session_slot
 from settings import BOT_DIR, load_config
 
 if TYPE_CHECKING:
+    from loguru import Record
     from pipecat.runner.types import RunnerArguments
 
 
@@ -40,10 +41,26 @@ async def run_bot(transport, runner_args, config):
     await run_pipeline(transport, runner_args, config)
 
 
+def _console_log_record(record: Record) -> bool:
+    # Model/startup and third-party logs also share the console sink, before a
+    # conversation exists. Session contextualization overrides this fallback.
+    record["extra"].setdefault("session_id", "-")
+    return True
+
+
 def configure_logging(config: dict[str, Any]) -> None:
-    """Use the configured level, with LOG_LEVEL as an environment override."""
+    """Use the configured level and show the owning conversation on each line."""
     logger.remove()
-    logger.add(sys.stderr, level=config["logging"]["level"])
+    logger.add(
+        sys.stderr,
+        level=config["logging"]["level"],
+        filter=_console_log_record,
+        format=(
+            "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "
+            "<level>{level:<8}</level> | session={extra[session_id]} | "
+            "<level>{message}</level>"
+        ),
+    )
 
 
 @contextmanager
