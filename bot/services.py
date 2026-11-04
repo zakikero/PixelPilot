@@ -9,7 +9,7 @@ Recheck these overrides before changing the Pipecat pin.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
 
@@ -24,7 +24,7 @@ from pipecat.services.ollama.llm import OLLamaLLMService
 from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
-from pipecat.utils.types import assert_given
+from pipecat.utils.types import NOT_GIVEN, assert_given
 
 from history import trim_history
 
@@ -137,9 +137,19 @@ class ThreadedWhisperSTTService(WhisperSTTService):
 class BoundedOllamaLLMService(OLLamaLLMService):
     """Use one SDK retry budget and never replay a partially streamed answer."""
 
-    def __init__(self, *, limits: dict[str, Any], history: dict[str, Any], **kwargs):
+    def __init__(
+        self,
+        *,
+        limits: dict[str, Any],
+        history: dict[str, Any],
+        tool_gate: Callable[[LLMContext], bool] | None = None,
+        **kwargs,
+    ):
         self._limits = limits
         self._history_limits = history
+        # Small local models call any advertised tool, even for plain questions.
+        # The gate decides per generation whether the context's tools are offered.
+        self._tool_gate = tool_gate
         super().__init__(retry_on_timeout=False, **kwargs)
 
     def create_client(self, base_url=None, **kwargs):
@@ -161,8 +171,18 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         removed = trim_history(context, **self._history_limits)
         if removed:
             logger.debug("Discarded {} old context messages", removed)
-        async with asyncio.timeout(self._limits["turn_timeout_secs"]):
-            await super()._process_context(context)
+        tools = context.tools
+        withhold = (
+            tools is not NOT_GIVEN and self._tool_gate is not None and not self._tool_gate(context)
+        )
+        if withhold:
+            context.set_tools(NOT_GIVEN)
+        try:
+            async with asyncio.timeout(self._limits["turn_timeout_secs"]):
+                await super()._process_context(context)
+        finally:
+            if withhold:
+                context.set_tools(tools)
 
     async def cleanup(self):
         try:
@@ -188,3 +208,22 @@ async def check_ollama(config: dict[str, Any]) -> None:
     model = config["model"]
     if model not in models and f"{model}:latest" not in models:
         raise RuntimeError(f"Ollama model '{model}' is missing; run: ollama pull {model}")
+
+
+async def warm_ollama(config: dict[str, Any]) -> None:
+    """Load the model into memory while the session starts, not on the first question.
+
+    Loading takes several seconds after Ollama unloads an idle model. This uses
+    the native API, since an empty /api/generate request only loads the model.
+    Failures are logged: the first answer then just pays the loading time.
+    """
+    url = config["host"].removesuffix("/v1") + "/api/generate"
+    timeout = httpx.Timeout(config["read_timeout_secs"], connect=config["connect_timeout_secs"])
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(url, json={"model": config["model"]})
+            response.raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("Ollama warm-up failed; the first answer may be slow: {}", error)
+    else:
+        logger.info("Ollama model {} loaded", config["model"])

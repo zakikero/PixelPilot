@@ -34,8 +34,16 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
+from arcade_tools import ArcadeBridge, arcade_tools, offer_tools
 from conversation_logging import attach_conversation_logging
-from services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
+from cuda_libraries import preload_cuda_libraries
+from follow_up_filter import FollowUpQuestionFilter
+from services import (
+    BoundedOllamaLLMService,
+    ThreadedWhisperSTTService,
+    check_ollama,
+    warm_ollama,
+)
 
 
 class SessionFailedError(RuntimeError):
@@ -71,6 +79,8 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
     ollama = config["ollama"]
     kokoro = config["kokoro"]
 
+    if whisper["device"] in ("cuda", "auto"):
+        preload_cuda_libraries()
     stt = await _load_in_thread(
         lambda: ThreadedWhisperSTTService(
             settings=ThreadedWhisperSTTService.Settings(
@@ -103,6 +113,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
         base_url=ollama["host"],
         limits=ollama,
         history=config["history"],
+        tool_gate=offer_tools,
         settings=BoundedOllamaLLMService.Settings(
             model=ollama["model"],
             system_instruction=ollama["system_instruction"],
@@ -145,8 +156,12 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
             )
         ]
 
+    # Arcade tools act on the paired Unity client; their handlers ship with the schemas.
+    context = (
+        LLMContext(tools=arcade_tools()) if config["arcade"]["tools_enabled"] else LLMContext()
+    )
     aggregators = LLMContextAggregatorPair(
-        LLMContext(),
+        context,
         user_params=LLMUserAggregatorParams(
             # Reuse the VAD frames produced before segmented Whisper.
             user_turn_strategies=UserTurnStrategies(start=start_strategies, stop=stop_strategies),
@@ -168,6 +183,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
             stt,
             user_aggregator,
             llm,
+            FollowUpQuestionFilter(),
             tts,
             transport.output(),
             assistant_aggregator,
@@ -190,12 +206,21 @@ async def run_bot(
 async def _run_session(transport, runner_args, config, session_id: str) -> None:
     logger.info("Starting conversation {}", session_id)
     await check_ollama(config["ollama"])
-    pipeline = await create_pipeline(transport, config)
+    # Load the LLM alongside Whisper and Kokoro instead of on the first question.
+    warm_up = asyncio.create_task(warm_ollama(config["ollama"]))
+    try:
+        pipeline = await create_pipeline(transport, config)
+    except BaseException:
+        warm_up.cancel()
+        raise
+    await warm_up
     observers = []
     logging = config["logging"]
     if logging["metrics"]:
         observers.append(MetricsLogObserver())
     runtime = config["runtime"]
+    arcade = config["arcade"]
+    bridge = ArcadeBridge(arcade["command_timeout_secs"]) if arcade["tools_enabled"] else None
     worker = PipelineWorker(
         pipeline,
         params=PipelineParams(
@@ -215,7 +240,10 @@ async def _run_session(transport, runner_args, config, session_id: str) -> None:
         setup_timeout_secs=runtime["setup_timeout_secs"],
         start_timeout_secs=runtime["start_timeout_secs"],
         processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
+        app_resources=bridge,
     )
+    if bridge is not None:
+        bridge.attach(worker.rtvi)
     runner = WorkerRunner(
         handle_sigint=runner_args.handle_sigint,
         handle_sigterm=runner_args.handle_sigterm,

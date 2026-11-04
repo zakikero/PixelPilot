@@ -37,6 +37,7 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         pipeline = Pipeline([processor])
         with (
             patch.object(voice_pipeline, "check_ollama", new_callable=AsyncMock),
+            patch.object(voice_pipeline, "warm_ollama", new_callable=AsyncMock),
             patch.object(
                 voice_pipeline, "create_pipeline", new_callable=AsyncMock, return_value=pipeline
             ),
@@ -50,6 +51,7 @@ class WorkerLifecycleTests(unittest.IsolatedAsyncioTestCase):
         pipeline = Pipeline([FinishOnStart()])
         with (
             patch.object(voice_pipeline, "check_ollama", new_callable=AsyncMock),
+            patch.object(voice_pipeline, "warm_ollama", new_callable=AsyncMock),
             patch.object(
                 voice_pipeline, "create_pipeline", new_callable=AsyncMock, return_value=pipeline
             ),

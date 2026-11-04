@@ -151,6 +151,12 @@ class RuntimeSettings(SettingsModel):
     start_timeout_secs: Positive = 30.0
 
 
+class ArcadeToolSettings(SettingsModel):
+    # Actions on the SeaWolf Unity client (launch a game, volume). Needs that client.
+    tools_enabled: bool = False
+    command_timeout_secs: Annotated[Positive, Field(le=30)] = 4.0
+
+
 class BotSettings(SettingsModel):
     audio: AudioSettings = Field(default_factory=AudioSettings)
     vad: VADSettings = Field(default_factory=VADSettings)
@@ -162,6 +168,7 @@ class BotSettings(SettingsModel):
     turns: TurnSettings = Field(default_factory=TurnSettings)
     history: HistorySettings = Field(default_factory=HistorySettings)
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
+    arcade: ArcadeToolSettings = Field(default_factory=ArcadeToolSettings)
 
     @model_validator(mode="after")
     def watchdog_covers_generation(self):
