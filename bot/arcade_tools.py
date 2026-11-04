@@ -179,7 +179,7 @@ def _level(value: Any) -> int | None:
         return None
     try:
         level = round(float(str(value).strip().rstrip("%")))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return max(0, min(100, level))
 

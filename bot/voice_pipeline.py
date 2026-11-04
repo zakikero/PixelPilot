@@ -7,6 +7,7 @@
 """Shared Whisper → Ollama → Kokoro conversation pipeline."""
 
 import asyncio
+import sys
 from contextlib import AsyncExitStack
 from typing import Any
 from uuid import uuid4
@@ -46,6 +47,30 @@ from services import (
 )
 
 
+class SessionPipeline(Pipeline):
+    """Let the session retain fallback ownership if worker setup fails.
+
+    The worker normally cleans the pipeline. A session-level fallback also
+    covers constructor/attachment failures and errors in upstream worker setup,
+    without releasing native resources twice after an ordinary conversation.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._cleanup_task: asyncio.Task[None] | None = None
+
+    async def cleanup(self):
+        if self._cleanup_task is None:
+            self._cleanup_task = asyncio.create_task(super().cleanup())
+        try:
+            await asyncio.shield(self._cleanup_task)
+        except asyncio.CancelledError:
+            # A second cancellation must not release admission while native
+            # processor cleanup still owns threads or GPU allocations.
+            await self._cleanup_task
+            raise
+
+
 class SessionFailedError(RuntimeError):
     """The conversation failed after cleanup, so supervisors can detect failure."""
 
@@ -68,13 +93,13 @@ async def _load_in_thread(factory):
         raise
 
 
-async def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> Pipeline:
+async def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> SessionPipeline:
     """Create independent services, turn handling, and conversation context."""
     async with AsyncExitStack() as cleanup:
         return await _create_pipeline(transport, config, cleanup)
 
 
-async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeline:
+async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> SessionPipeline:
     whisper = config["whisper"]
     ollama = config["ollama"]
     kokoro = config["kokoro"]
@@ -175,7 +200,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Pipeli
         assistant_aggregator,
         enabled=config["logging"]["log_conversations"],
     )
-    pipeline = Pipeline(
+    pipeline = SessionPipeline(
         [
             transport.input(),
             # Segmented Whisper needs speech boundaries before transcription.
@@ -203,97 +228,36 @@ async def run_bot(
         await _run_session(transport, runner_args, config, session_id)
 
 
-async def _run_session(transport, runner_args, config, session_id: str) -> None:
-    logger.info("Starting conversation {}", session_id)
-    await check_ollama(config["ollama"])
-    # Load the LLM alongside Whisper and Kokoro instead of on the first question.
-    warm_up = asyncio.create_task(warm_ollama(config["ollama"]))
+async def _prepare_session_pipeline(transport, config) -> SessionPipeline:
+    """Retain startup resources until the worker can take ownership of them."""
+    pipeline: SessionPipeline | None = None
+    warm_up: asyncio.Task[None] | None = None
     try:
+        await check_ollama(config["ollama"])
+        # Load the LLM alongside Whisper and Kokoro, not on the first question.
+        warm_up = asyncio.create_task(warm_ollama(config["ollama"]))
         pipeline = await create_pipeline(transport, config)
+        await warm_up
     except BaseException:
-        warm_up.cancel()
+        if warm_up is not None:
+            warm_up.cancel()
+            await asyncio.gather(warm_up, return_exceptions=True)
+        if pipeline is not None:
+            try:
+                await pipeline.cleanup()
+            except Exception:
+                logger.exception("Pipeline cleanup after cancelled startup failed")
         raise
-    await warm_up
-    observers = []
-    logging = config["logging"]
-    if logging["metrics"]:
-        observers.append(MetricsLogObserver())
-    runtime = config["runtime"]
-    arcade = config["arcade"]
-    bridge = ArcadeBridge(arcade["command_timeout_secs"]) if arcade["tools_enabled"] else None
-    worker = PipelineWorker(
-        pipeline,
-        params=PipelineParams(
-            audio_in_sample_rate=16000,
-            audio_out_sample_rate=24000,
-            enable_metrics=logging["metrics"],
-            enable_usage_metrics=logging["metrics"],
-            enable_heartbeats=True,
-            heartbeats_monitor_secs=runtime["heartbeat_timeout_secs"],
-        ),
-        observers=observers,
-        idle_timeout_secs=(
-            runtime["webrtc_idle_timeout_secs"]
-            if isinstance(runner_args, SmallWebRTCRunnerArguments)
-            else None
-        ),
-        setup_timeout_secs=runtime["setup_timeout_secs"],
-        start_timeout_secs=runtime["start_timeout_secs"],
-        processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
-        app_resources=bridge,
-    )
-    if bridge is not None:
-        bridge.attach(worker.rtvi)
-    runner = WorkerRunner(
-        handle_sigint=runner_args.handle_sigint,
-        handle_sigterm=runner_args.handle_sigterm,
-    )
-    failures: list[str] = []
+    return pipeline
 
-    @worker.event_handler("on_pipeline_started")
-    async def on_pipeline_started(worker, frame):
-        logger.info("Conversation {} is ready", session_id)
 
-    @worker.event_handler("on_pipeline_finished")
-    async def on_pipeline_finished(worker, frame):
-        logger.info("Conversation {} stopped", session_id)
-
-    @worker.event_handler("on_pipeline_error")
-    async def on_pipeline_error(worker, frame):
-        processor = frame.processor
-        permanent = frame.fatal or (processor is not None and not processor.is_usable)
-        logger.error(
-            "Session {} processor={} category={} permanent={}: {}",
-            session_id,
-            processor,
-            frame.category,
-            permanent,
-            frame.error,
-        )
-        if permanent:
-            failures.append(frame.error)
-
-    @worker.event_handler("on_heartbeat_timeout")
-    async def on_heartbeat_timeout(worker):
-        failures.append("Pipeline heartbeat timed out")
-        logger.error("Conversation {} stalled; cancelling session", session_id)
-        await runner.cancel()
-
-    @worker.event_handler("on_setup_timeout")
-    async def on_setup_timeout(worker, *args):
-        failures.append("Pipeline setup timed out")
-
-    @worker.event_handler("on_pipeline_timeout")
-    async def on_pipeline_timeout(worker, *args):
-        failures.append("Pipeline start timed out")
-
-    @runner.event_handler("on_error")
-    async def on_runner_error(runner, *args):
-        failures.append("Worker startup failed")
-
-    @worker.event_handler("on_idle_timeout")
-    async def on_idle_timeout(worker):
-        logger.info("Pipeline reached its inactivity timeout")
+async def _run_session(transport, runner_args, config, session_id: str) -> None:
+    runner = None
+    pipeline: SessionPipeline | None = None
+    disconnected = False
+    finished = False
+    session_task = asyncio.current_task()
+    assert session_task is not None
 
     if isinstance(runner_args, SmallWebRTCRunnerArguments):
 
@@ -303,10 +267,134 @@ async def _run_session(transport, runner_args, config, session_id: str) -> None:
 
         @transport.event_handler("on_client_disconnected")
         async def on_client_disconnected(transport, client):
+            nonlocal disconnected
+            if disconnected or finished:
+                return
+            disconnected = True
             logger.info("WebRTC client disconnected")
+            if runner is None:
+                # Native constructors finish and clean up before cancellation
+                # leaves _load_in_thread(), so the admission slot stays owned.
+                session_task.cancel()
+            else:
+                await runner.cancel()
+
+    try:
+        logger.info("Starting conversation {}", session_id)
+        if isinstance(
+            runner_args, SmallWebRTCRunnerArguments
+        ) and runner_args.webrtc_connection.pc.connectionState in ("closed", "failed"):
+            logger.info("WebRTC peer already closed; skipping model startup")
+            return
+        pipeline = await _prepare_session_pipeline(transport, config)
+        observers = []
+        logging = config["logging"]
+        if logging["metrics"]:
+            observers.append(MetricsLogObserver())
+        runtime = config["runtime"]
+        arcade = config["arcade"]
+        bridge = ArcadeBridge(arcade["command_timeout_secs"]) if arcade["tools_enabled"] else None
+        worker = PipelineWorker(
+            pipeline,
+            params=PipelineParams(
+                audio_in_sample_rate=16000,
+                audio_out_sample_rate=24000,
+                enable_metrics=logging["metrics"],
+                enable_usage_metrics=logging["metrics"],
+                enable_heartbeats=True,
+                heartbeats_monitor_secs=runtime["heartbeat_timeout_secs"],
+            ),
+            observers=observers,
+            idle_timeout_secs=(
+                runtime["webrtc_idle_timeout_secs"]
+                if isinstance(runner_args, SmallWebRTCRunnerArguments)
+                else None
+            ),
+            setup_timeout_secs=runtime["setup_timeout_secs"],
+            start_timeout_secs=runtime["start_timeout_secs"],
+            processor_unusable_policy=ProcessorUnusablePolicy.CANCEL,
+            app_resources=bridge,
+        )
+        if bridge is not None:
+            bridge.attach(worker.rtvi)
+        runner = WorkerRunner(
+            handle_sigint=runner_args.handle_sigint,
+            handle_sigterm=runner_args.handle_sigterm,
+        )
+
+        @runner.event_handler("on_ready")
+        async def on_runner_ready(runner):
+            # run() clears a pre-start cancellation. Retain a disconnect that
+            # happened while add_workers() or runner setup yielded control.
+            if disconnected:
+                await runner.cancel()
+
+        failures: list[str] = []
+        pipeline_started = False
+
+        @worker.event_handler("on_pipeline_started")
+        async def on_pipeline_started(worker, frame):
+            nonlocal pipeline_started
+            pipeline_started = True
+            logger.info("Conversation {} is ready", session_id)
+
+        @worker.event_handler("on_pipeline_finished")
+        async def on_pipeline_finished(worker, frame):
+            logger.info("Conversation {} stopped", session_id)
+
+        @worker.event_handler("on_pipeline_error")
+        async def on_pipeline_error(worker, frame):
+            processor = frame.processor
+            permanent = frame.fatal or (processor is not None and not processor.is_usable)
+            logger.error(
+                "Session {} processor={} category={} permanent={}: {}",
+                session_id,
+                processor,
+                frame.category,
+                permanent,
+                frame.error,
+            )
+            if permanent:
+                failures.append(frame.error)
+
+        @worker.event_handler("on_heartbeat_timeout")
+        async def on_heartbeat_timeout(worker):
+            failures.append("Pipeline heartbeat timed out")
+            logger.error("Conversation {} stalled; cancelling session", session_id)
             await runner.cancel()
 
-    await runner.add_workers(worker)
-    await runner.run()
-    if failures:
-        raise SessionFailedError(f"Conversation {session_id} failed: {failures[0]}")
+        @worker.event_handler("on_setup_timeout")
+        async def on_setup_timeout(worker, *args):
+            failures.append("Pipeline setup timed out")
+
+        @worker.event_handler("on_pipeline_timeout")
+        async def on_pipeline_timeout(worker, *args):
+            failures.append("Pipeline start timed out")
+
+        @runner.event_handler("on_error")
+        async def on_runner_error(runner, *args):
+            failures.append("Worker startup failed")
+
+        @worker.event_handler("on_idle_timeout")
+        async def on_idle_timeout(worker):
+            logger.info("Pipeline reached its inactivity timeout")
+
+        await runner.add_workers(worker)
+        await runner.run()
+        if not pipeline_started and not disconnected and not failures:
+            failures.append("Pipeline stopped before startup completed")
+        if failures:
+            raise SessionFailedError(f"Conversation {session_id} failed: {failures[0]}")
+    except asyncio.CancelledError:
+        if not disconnected:
+            raise
+    finally:
+        finished = True
+        if pipeline is not None:
+            active_error = sys.exception()
+            try:
+                await pipeline.cleanup()
+            except Exception:
+                if active_error is None:
+                    raise
+                logger.exception("Pipeline cleanup after session failure failed")

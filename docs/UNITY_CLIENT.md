@@ -30,14 +30,33 @@ needed. A stale saved endpoint cannot redirect this mode to a different host.
 Running the Python server inside WSL and Unity on the same Windows computer
 uses WSL's localhost forwarding; its actual WebRTC media path must still work.
 
-For **Quest to Laptop (LAN)**, set **Lan Server Address** to the laptop's actual
-LAN IP or resolvable local hostname, without a URL scheme, path, or port. The
-Unity Inspector's **Use This Laptop Address** helper can fill it when the Editor
-is running on the same laptop as Pipecat. If multiple network interfaces make
-that choice ambiguous, select the intended address explicitly. It must be the
-laptop's address, not the Quest's address. Save this mode and host in the Unity
-configuration before making the Quest build. The backend needs no different
-mode or startup flags.
+For **Quest to Laptop (LAN)**, enter the laptop's complete private IPv4 address,
+without a URL scheme, path, or port. The Unity Inspector's **Use this laptop's
+LAN address** helper can fill the initial build default when the Editor runs
+on the Pipecat laptop. With multiple active interfaces, select the intended
+address explicitly. Enter the laptop's address, not the Quest's address.
+The backend needs no different mode or startup flags.
+
+### Change the destination in the running launcher
+
+Open **Settings / Paramètres → Voice agent / Agent vocal**, choose
+**Quest to laptop (LAN)**, enter the laptop's private IPv4 address, then choose
+**Apply and connect**. Desktop users can type, paste, or use the mouse;
+a controller-accessible keypad is available for VR. Desktop and Quest Link
+users can also choose **Same Computer**. Standalone Android uses LAN mode.
+
+Applying a valid address saves the mode and host in that installation's
+`pipecat-client.json`, retains microphone/volume/timeouts, and reconnects the
+voice client immediately. A rejected address or failed save leaves the current
+connection intact. The runtime choice belongs to that installation and does
+not modify the Unity Resources asset or another device's preferences.
+
+An older APK needs one new **Development Build** to acquire these launcher
+controls and the updated Android network policy. After that, changing private
+IPv4 addresses in the launcher does not require rebuilding the APK. Address
+selection does not configure the destination laptop's firewall or WSL: that
+laptop must already expose Pipecat, and headset-scoped firewall rules must use
+the current laptop and Quest IPs.
 
 A machine-specific IP is not checked into the branch as a universal default.
 Each laptop can receive a different address from its router. `127.0.0.1` always
@@ -51,11 +70,13 @@ update the saved Unity choice as well as the local runtime mode fields while
 preserving audio preferences. A native headset has its own packaged/runtime
 configuration and does not read the Editor computer's local JSON file.
 
-The dedicated config preserves the conversation through long muted gameplay.
-It is a self-contained snapshot of the ordinary settings with only
-`runtime.webrtc_idle_timeout_secs` changed to `null`; startup, heartbeat,
-generation, and inference-queue safeguards remain active. No wake phrase is
-required. Host audio device indexes are ignored by the WebRTC client.
+The dedicated `config.seawolf.yaml` preserves the conversation through long
+muted gameplay (`runtime.webrtc_idle_timeout_secs: null`), disables the wake
+phrase, enables conversation logs and Unity arcade tools, and carries the
+SeaWolf game context. The current profile also selects CUDA Whisper with
+`int8_float16`; use a compatible NVIDIA setup and the locked CUDA 12
+requirements. Startup, heartbeat, generation, and inference-queue safeguards
+remain active. Host audio device indexes are ignored by the WebRTC client.
 
 Explicit CLI flags remain available for diagnostics, but the paired flow above
 needs none. `-t local` retains ordinary `config.yaml`, and an explicit
@@ -96,14 +117,14 @@ does not create a missing network route. The laptop and Quest must have
 reachable TCP signaling and UDP media paths. A physical Quest connection must
 be validated separately from the same-computer Editor connection.
 
-The Unity integration permits insecure HTTP downloads only in the Editor and
-**development builds** (`DevelopmentOnly`). An ordinary release player requires
-an HTTPS server URL with a certificate trusted by that device; do not bypass
-certificate validation. Android development builds additionally use host-scoped
-network-security rules: the selected LAN host is included at build time.
-Changing to a different HTTP host on an installed headset requires rebuilding
-with that host so its scoped policy agrees with the runtime mode.
-There is no blanket always-allowed cleartext policy for release builds.
+The Unity integration permits HTTP only in the Editor and **Development
+Builds** (`DevelopmentOnly`); these paired HTTP modes are rejected for release
+builds. The generated Android development policy permits cleartext at its base
+level because Android domain rules cannot express a private-IP subnet, and the
+user may change the destination after installation. The Unity client restricts
+LAN destinations to complete private IPv4 addresses and disables signaling
+redirects. Certificate validation is not disabled. A release deployment needs
+a separate trusted HTTPS design.
 
 Allow signaling TCP 7860 and the actual negotiated UDP media paths on the
 intended LAN interfaces. Avoid guest Wi-Fi/client isolation. Do not expose the
@@ -120,7 +141,15 @@ second laptop. Use a verified mirrored/routed WSL setup and suitable Windows,
 Hyper-V, and Linux firewall rules, or deploy on a directly reachable LAN host.
 Inspect a real negotiated candidate pair instead of substituting Windows IP
 strings into SDP. HTTP working on Windows alone is insufficient. System network
-settings are a deployment choice, not changed automatically by this integration.
+settings are a deployment choice, not changed automatically by the game.
+
+The companion Unity repository contains the reproducible
+[WSL/Quest LAN setup guide](https://gitlab.com/polytechnique-montr-al/log89xx/26-3/equipe-9/sea-wolf-classic/-/blob/feature/seawolf-pipecat-webrtc/Docs/WSL-Quest-LAN-Setup.md)
+and a `Tools/VoiceSetup` firewall helper parameterized with the laptop and
+Quest IPs. The guide shows `%USERPROFILE%\.wslconfig`, the mirrored/host-loopback
+settings, the required WSL restart, scoped Private-network rules, validation,
+and rollback. The settings are applied on each Windows laptop; cloning a
+repository does not apply administrator-level networking changes.
 
 ## Native protocol contract
 
@@ -168,6 +197,27 @@ Transport `signalling` and RTVI are separate message families. Handle
 HTTP success and completed SDP are insufficient: ready requires WebRTC/ICE
 connected, an open channel, bot-ready, and an authorized usable local audio path.
 
+## Unity actions and address changes
+
+The SeaWolf profile enables tools for launching the four catalog games,
+returning to the menu, and changing the cabinet volume. Commands use an RTVI
+`server-message` containing `data.t: "seawolf-command"`, an ID and action.
+Unity returns a correlated `client-message` with
+`data: {"t": "seawolf-command-result", "d": {"id": "...", "ok": true, "message": "..."}}`.
+A tool confirms success from Unity's result; an absent response times out as
+a failure. Other profiles retain their explicit tools opt-in.
+
+Changing the destination closes the previous voice session and starts a new
+conversation. A disconnect during model loading or Ollama warm-up now stops
+startup and cleans its resources. Native model constructors cannot be forcibly
+interrupted: cleanup finishes before the single-session admission slot is
+released. A disconnect during runner handoff is retained when the runner starts.
+
+The current Unity branch uses **hold right-controller grip** for push-to-talk.
+Release the grip to stop transmitting. B is navigation, and the keyboard has
+no microphone binding in that branch. Address settings do not change these
+controls.
+
 ## Troubleshooting and validation
 
 | Symptom | Check |
@@ -183,9 +233,10 @@ connected, an open channel, bot-ready, and an authorized usable local audio path
 
 Validate a real spoken round trip on Quest and a second laptop. Remain muted for
 more than five minutes, then speak again; check the same intended conversation
-survives. Test disconnect/reconnect and confirm capture remains off after focus
-loss or recovery. An HTTP check or mocked signaling test does not establish
-end-to-end audio interoperability.
+survives. Test disconnect/reconnect, focus loss, and grip release; capture must
+remain off while the app is unfocused or the grip is released. A held grip can
+resume push-to-talk once the connection is ready again. An HTTP check or mocked
+signaling test does not establish end-to-end audio interoperability.
 
 ## Paired startup verified on 2026-10-30
 
@@ -219,3 +270,22 @@ The private WSL-interface test does **not** establish that a physical Quest on
 the router can reach that interface or its media candidates. The controlled
 test server was stopped after verification; the existing model service was
 left running.
+
+
+## Integration verification on 2026-11-03
+
+The branch was fast-forwarded with the new arcade actions, CUDA dependencies,
+and game context retained. In a clean locked environment, the backend suite
+ran **106 tests**, with **12 optional local-audio/isolation checks skipped**;
+targeted Ruff and Pyright passed. Regression coverage includes a peer already
+closed before startup, closure through the real SmallWebRTC transport before
+its input pipeline starts, disconnects during native loading/warm-up/runner
+handoff, and cleanup after worker constructor/setup failures.
+
+A model-backed synthetic client completed a real LAN-selected WebRTC session:
+ICE connected, the ordered data channel opened, RTVI `bot-ready` arrived, and
+63 silent remote audio frames were received. The configured CUDA Whisper,
+Ollama and Kokoro pipeline initialized; the session stopped after disconnect.
+This is server/readiness evidence, not a physical Quest microphone, controller,
+audible playback, or spoken-response test. A separate Quest-browser `/status`
+check confirmed HTTP access during the WSL mirrored-network setup.

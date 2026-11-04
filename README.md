@@ -21,8 +21,10 @@ cp .env.example .env
 ollama pull llama3.2:3b
 ```
 
-Edit [bot/config.yaml](bot/config.yaml) for your models, Whisper CPU/CUDA mode,
-language, and wake phrase. Settings are validated before model startup. Keep
+Edit [bot/config.seawolf.yaml](bot/config.seawolf.yaml) for the default SeaWolf
+WebRTC profile, or [bot/config.yaml](bot/config.yaml) for local audio. These set
+models, Whisper CPU/CUDA mode, language, and the wake phrase. Settings are
+validated before model startup. Keep
 optional secrets and environment overrides in
 `bot/.env`.
 
@@ -37,10 +39,10 @@ uv run --extra local bot.py -t local # Host microphone and speakers
 ```
 
 For WebRTC, open **http://localhost:7860/client/**, connect, and allow microphone
-access. Use a wake phrase from `bot/config.yaml` followed by your question.
-One browser conversation is admitted per process. A second connection is closed
-without loading another set of models. Browser sessions expire after five idle
-minutes; local listening stays available indefinitely.
+access, or use the native SeaWolf client. Plain startup uses the SeaWolf profile:
+no wake phrase and no idle conversation expiry. One active/starting conversation
+is admitted per process. A second connection is closed without loading another
+set of models. Alternate profiles can set their own idle timeout.
 
 For local audio, run `uv run --extra local audio_devices.py` and set the matching device
 indexes in `bot/config.yaml`. Stop the bot before switching transports.
@@ -59,6 +61,7 @@ shared conversation pipeline.
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
+- [SeaWolf Unity client](docs/UNITY_CLIENT.md) — launcher address switching, Unity actions, Quest/WSL setup, and validation limits.
 - [Performance](docs/PERFORMANCE.md) — latency measurements and optimization ideas.
 - [Failsafe](docs/FAILSAFE.md) — observed errors and proposed recovery behavior.
 - [TODO](docs/TODO.md) — planned and completed work.

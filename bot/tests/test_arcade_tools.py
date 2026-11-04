@@ -167,6 +167,13 @@ class ToolHandlerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.rtvi.sent[-1]["level"], expected)
             self.assertEqual(self.rtvi.sent[-1]["mode"], "set")
 
+    async def test_nonfinite_volume_levels_are_rejected_without_a_command(self):
+        for value in (float("inf"), float("-inf"), float("nan"), "1e10000"):
+            with self.subTest(value=value):
+                result = await call(set_volume, self.bridge, action="regler", niveau=value)
+                self.assertFalse(result["ok"])
+        self.assertEqual(self.rtvi.sent, [])
+
     async def test_set_without_level_and_unknown_action_are_rejected(self):
         self.assertFalse((await call(set_volume, self.bridge, action="regler"))["ok"])
         self.assertFalse((await call(set_volume, self.bridge, action="exploser"))["ok"])
