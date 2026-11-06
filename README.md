@@ -60,6 +60,7 @@ shared conversation pipeline.
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
+- [Docker launcher plan](docs/DOCKER_LAUNCHER_PLAN.md) — planned host checks, Ollama preparation, and tmux startup workflow.
 - [SeaWolf Unity client](docs/UNITY_CLIENT.md) — launcher address switching, Unity actions, Quest/WSL setup, and validation limits.
 - [Performance](docs/PERFORMANCE.md) — latency measurements and optimization ideas.
 - [Failsafe](docs/FAILSAFE.md) — observed errors and proposed recovery behavior.
