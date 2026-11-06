@@ -18,7 +18,7 @@ HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
 
 class TransportSelectionTests(unittest.TestCase):
-    def test_plain_launch_uses_paired_endpoint_and_seawolf_config(self):
+    def test_plain_launch_uses_paired_endpoint_and_config(self):
         seen = []
         with (
             patch.dict(os.environ, {"PIXELPILOT_CONFIG": "/missing/stale-config.yaml"}),
@@ -26,7 +26,7 @@ class TransportSelectionTests(unittest.TestCase):
             patch("pipecat.runner.run.main", side_effect=lambda: seen.append(sys.argv.copy())),
         ):
             bot.main()
-            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.SEA_WOLF_CONFIG))
+            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.BOT_DIR / "config.yaml"))
             self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
             self.assertTrue(bot.load_config()["logging"]["log_conversations"])
         self.assertEqual(seen, [["bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860"]])
@@ -40,8 +40,8 @@ class TransportSelectionTests(unittest.TestCase):
         ):
             bot.main()
             self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(config_path))
-            self.assertEqual(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"], 300.0)
-            self.assertFalse(bot.load_config()["logging"]["log_conversations"])
+            self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
+            self.assertTrue(bot.load_config()["logging"]["log_conversations"])
 
     def test_paired_defaults_preserve_runner_override_spellings(self):
         self.assertEqual(

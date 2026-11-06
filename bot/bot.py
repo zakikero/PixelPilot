@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
 SEA_WOLF_BIND_HOST = "0.0.0.0"
 SEA_WOLF_PORT = 7860
-SEA_WOLF_CONFIG = BOT_DIR / "config.seawolf.yaml"
 
 
 async def run_bot(transport, runner_args, config):
@@ -186,7 +185,7 @@ def main() -> None:
         help="Audio transport (default: webrtc)",
     )
     parser.add_argument(
-        "--config", type=Path, help="YAML configuration (default: config.seawolf.yaml for WebRTC)"
+        "--config", type=Path, help="YAML configuration (default: config.yaml)"
     )
     parser.add_argument("--profile", choices=["standard", "compact"], help="Inference profile")
     parser.add_argument(
@@ -194,11 +193,7 @@ def main() -> None:
     )
     args, runner_options = parser.parse_known_args()
     load_dotenv(BOT_DIR / ".env", override=False)
-    selected_config = args.config or (
-        SEA_WOLF_CONFIG if args.transport == "webrtc" else BOT_DIR / "config.yaml"
-    )
-    # This feature branch is a paired deployment. A stale shell/.env selection
-    # must not silently restore the ordinary five-minute conversation timeout.
+    selected_config = args.config or BOT_DIR / "config.yaml"
     os.environ["PIXELPILOT_CONFIG"] = str(selected_config.resolve())
     if args.profile is not None:
         os.environ["PIXELPILOT_PROFILE"] = args.profile
