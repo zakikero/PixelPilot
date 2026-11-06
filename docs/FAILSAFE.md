@@ -54,7 +54,7 @@ server and probes were stopped.
 ### 1. High: Whisper can block the event loop during transcription
 
 The project selects `WhisperSTTService` in
-[voice_pipeline.py](../bot/voice_pipeline.py#L42). Its installed `run_stt()`
+[voice_pipeline.py](../bot/pixelpilot/voice_pipeline.py#L42). Its installed `run_stt()`
 sends `model.transcribe()` through `asyncio.to_thread()`, then iterates
 `segments` directly in the async function. Faster Whisper returns a lazy
 generator: transcription work also happens during iteration.
@@ -80,7 +80,7 @@ Sources: [pinned Whisper implementation](https://github.com/pipecat-ai/pipecat/b
 
 ### 2. High: a permanent pipeline failure can look like successful process completion
 
-[run_bot()](../bot/voice_pipeline.py#L111) uses
+[run_bot()](../bot/pixelpilot/voice_pipeline.py#L111) uses
 `ProcessorUnusablePolicy.END`; its error handler only logs. The injected
 permanent error marked a processor unusable and ended the pipeline, but
 `run_bot()` returned normally and the probe process exited with code `0`.
@@ -105,9 +105,9 @@ Source: [Pipecat error handling](https://docs.pipecat.ai/pipecat/fundamentals/er
 
 ### 3. High for an unattended cabinet: local listening ends after five idle minutes
 
-[run_local_bot()](../bot/bot.py#L104) creates default `RunnerArguments`, whose
+[run_local_bot()](../bot/pixelpilot/cli.py#L104) creates default `RunnerArguments`, whose
 installed idle timeout is `300` seconds.
-[run_bot()](../bot/voice_pipeline.py#L115) passes that value to the worker.
+[run_bot()](../bot/pixelpilot/voice_pipeline.py#L115) passes that value to the worker.
 The idle handler logs but leaves automatic cancellation enabled.
 
 After five minutes without activity, local mode can stop listening and return
@@ -126,7 +126,7 @@ Source: [pipeline idle detection](https://docs.pipecat.ai/api-reference/server/p
 
 ### 4. High: Ollama has no overall turn deadline or bounded recovery policy
 
-[Ollama construction](../bot/voice_pipeline.py#L50) does not configure a turn
+[Ollama construction](../bot/pixelpilot/voice_pipeline.py#L50) does not configure a turn
 deadline or application retry policy. The installed SDK defaults remain
 two retries, a five-second connect timeout, and 600-second read/write
 timeouts. A read timeout is not a deadline for the entire streamed reply.
@@ -154,7 +154,7 @@ The SDK timeout/retry defaults were checked in the installed package.
 
 ### 5. Medium: readiness and admission control do not cover models
 
-[create_pipeline()](../bot/voice_pipeline.py#L36) constructs Whisper, Kokoro,
+[create_pipeline()](../bot/pixelpilot/voice_pipeline.py#L36) constructs Whisper, Kokoro,
 and both Silero analyzers synchronously for every connection. It runs inside
 the async session before `PipelineWorker` exists. Model loading and first-use
 downloads can block the ASGI event loop; worker setup/start timeouts cannot
@@ -178,7 +178,7 @@ live processors safe to share.
 
 ### 6. Medium: configuration is parsed but only the YAML root is validated
 
-[load_config()](../bot/bot.py#L29) uses `safe_load()` and checks for a mapping.
+[load_config()](../bot/pixelpilot/cli.py#L29) uses `safe_load()` and checks for a mapping.
 It does not validate sections, required fields, types, or ranges. For example,
 `logging.level: 17` passed the loader and later failed at `.upper()`.
 A null section, a quoted boolean, or an empty wake phrase can likewise fail

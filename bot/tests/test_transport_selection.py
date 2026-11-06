@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 from pipecat.runner.types import SmallWebRTCRunnerArguments
 
-import bot
+from pixelpilot import cli as bot
 
 HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
@@ -103,7 +103,7 @@ class TransportSelectionTests(unittest.TestCase):
             patch.object(bot, "load_config", return_value=config),
             patch.object(bot, "configure_logging"),
             patch(
-                "local_audio.ValidatedLocalAudioTransport", return_value=transport
+                "pixelpilot.local_audio.ValidatedLocalAudioTransport", return_value=transport
             ) as local_transport,
             patch.object(bot, "run_bot", new_callable=AsyncMock) as run_bot,
             patch("pipecat.runner.run.main") as runner,
@@ -187,7 +187,7 @@ class AudioProbeLoggingTests(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import bot, os\n"
+                "from pixelpilot import cli as bot\nimport os\n"
                 "with bot._quiet_audio_probe():\n"
                 "    os.write(2, b'probe noise\\n')\n"
                 "os.write(2, b'runtime error\\n')",
@@ -205,7 +205,7 @@ class AudioProbeLoggingTests(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import bot, os\n"
+                "from pixelpilot import cli as bot\nimport os\n"
                 "with bot._quiet_audio_probe():\n"
                 "    os.write(2, b'initialization detail\\n')\n"
                 "    raise RuntimeError('audio initialization failed')",

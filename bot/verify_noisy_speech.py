@@ -18,9 +18,9 @@ from faster_whisper import WhisperModel
 from pipecat.services.kokoro.tts import KokoroTTSService
 from voxlock.core import REVISION
 
-from audio_filters import build_input_filter
-from settings import BOT_DIR, load_config
-from voice_pipeline import _load_in_thread
+from pixelpilot.audio_filters import build_input_filter
+from pixelpilot.settings import BOT_DIR, load_config
+from pixelpilot.voice_pipeline import _load_in_thread
 
 OUT = BOT_DIR / ".speech-eval"
 TEXT = "Bonjour Sea Wolf. Je voudrais jouer à Sea Wolf Reborn. Explique les commandes et comment commencer la partie."

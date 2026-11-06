@@ -10,7 +10,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from pipecat.frames.frames import OutputAudioRawFrame
 
 local_audio = (
-    importlib.import_module("local_audio") if importlib.util.find_spec("pyaudio") else None
+    importlib.import_module("pixelpilot.local_audio")
+    if importlib.util.find_spec("pyaudio")
+    else None
 )
 
 
@@ -36,7 +38,7 @@ class LocalAudioTests(unittest.IsolatedAsyncioTestCase):
         output._out_stream = stream
         with (
             patch.object(output, "get_event_loop", return_value=asyncio.get_running_loop()),
-            patch("local_audio.BaseOutputTransport.cleanup", new_callable=AsyncMock),
+            patch("pixelpilot.local_audio.BaseOutputTransport.cleanup", new_callable=AsyncMock),
         ):
             writer = asyncio.create_task(
                 output.write_audio_frame(OutputAudioRawFrame(b"\0\0", 24000, 1))

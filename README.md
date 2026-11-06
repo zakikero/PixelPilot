@@ -51,8 +51,8 @@ transcripts and `AGENT:` responses with timestamps and session IDs;
 interrupted responses are marked. See [conversation logging](docs/SETUP.md#conversation-logs-for-seawolf)
 for examples and the opt-out setting. Restart the bot after updating the branch.
 
-[bot/bot.py](bot/bot.py) handles configuration, startup, and the two audio
-transports. [bot/voice_pipeline.py](bot/voice_pipeline.py) builds and runs the
+[bot/pixelpilot/cli.py](bot/pixelpilot/cli.py) handles configuration, startup, and the two audio
+transports. [bot/pixelpilot/voice_pipeline.py](bot/pixelpilot/voice_pipeline.py) builds and runs the
 shared conversation pipeline.
 
 ## Documentation

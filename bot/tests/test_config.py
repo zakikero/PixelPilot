@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import yaml
 
-import bot
-from settings import CONFIG_PATH
+from pixelpilot import cli as bot
+from pixelpilot.settings import CONFIG_PATH
 
 
 class ConfigTests(unittest.TestCase):

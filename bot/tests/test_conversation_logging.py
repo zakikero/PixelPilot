@@ -29,7 +29,7 @@ from pipecat.turns.user_turn_strategies import (
     default_user_turn_start_strategies,
 )
 
-from conversation_logging import attach_conversation_logging
+from pixelpilot.conversation_logging import attach_conversation_logging
 
 
 class ConversationLoggingTests(unittest.IsolatedAsyncioTestCase):
@@ -218,7 +218,7 @@ class ConsoleLoggingFormatTests(unittest.TestCase):
         # configure_logging replaces process-global sinks, so exercise it in
         # a child process that imports no model or transport implementation.
         script = """
-import bot
+from pixelpilot import cli as bot
 from loguru import logger
 bot.configure_logging({"logging": {"level": "INFO"}})
 logger.info("startup-probe")
