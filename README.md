@@ -21,10 +21,9 @@ cp .env.example .env
 ollama pull llama3.2:3b
 ```
 
-Edit [bot/config.seawolf.yaml](bot/config.seawolf.yaml) for the default SeaWolf
-WebRTC profile, or [bot/config.yaml](bot/config.yaml) for local audio. These set
-models, Whisper CPU/CUDA mode, language, and the wake phrase. Settings are
-validated before model startup. Keep
+Edit [bot/config.yaml](bot/config.yaml) for local audio, browser WebRTC, and the
+SeaWolf Unity client. This sets models, Whisper CPU/CUDA mode, language, wake
+phrase, and Unity actions. Settings are validated before model startup. Keep
 optional secrets and environment overrides in
 `bot/.env`.
 
@@ -39,16 +38,16 @@ uv run --extra local bot.py -t local # Host microphone and speakers
 ```
 
 For WebRTC, open **http://localhost:7860/client/**, connect, and allow microphone
-access, or use the native SeaWolf client. Plain startup uses the SeaWolf profile:
-no wake phrase and no idle conversation expiry. One active/starting conversation
-is admitted per process. A second connection is closed without loading another
-set of models. Alternate profiles can set their own idle timeout.
+access, or use the native SeaWolf client. The shared configuration keeps the
+conversation available through muted gameplay and enables Unity actions. One
+active/starting conversation is admitted per process. A second connection is
+closed without loading another set of models.
 
 For local audio, run `uv run --extra local audio_devices.py` and set the matching device
 indexes in `bot/config.yaml`. Stop the bot before switching transports.
 
-Plain WebRTC launch selects the SeaWolf profile. Its terminal shows INFO-level
-`USER:` transcripts and `AGENT:` responses with timestamps and session IDs;
+WebRTC launch uses the shared profile. Its terminal shows INFO-level `USER:`
+transcripts and `AGENT:` responses with timestamps and session IDs;
 interrupted responses are marked. See [conversation logging](docs/SETUP.md#conversation-logs-for-seawolf)
 for examples and the opt-out setting. Restart the bot after updating the branch.
 

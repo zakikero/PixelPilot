@@ -14,7 +14,7 @@ uv run bot.py
 ```
 
 Use this same command for both test cases. This branch binds SmallWebRTC to
-`0.0.0.0:7860` and automatically selects `config.seawolf.yaml`. The bind address
+`0.0.0.0:7860` and automatically selects `config.yaml`. The bind address
 accepts connections through the host's available IPv4 interfaces; it is not an
 address to enter in a client. Unity always uses port `7860` and `/api/offer`.
 
@@ -70,16 +70,16 @@ update the saved Unity choice as well as the local runtime mode fields while
 preserving audio preferences. A native headset has its own packaged/runtime
 configuration and does not read the Editor computer's local JSON file.
 
-The dedicated `config.seawolf.yaml` preserves the conversation through long
-muted gameplay (`runtime.webrtc_idle_timeout_secs: null`), disables the wake
-phrase, enables conversation logs and Unity arcade tools, and carries the
-SeaWolf game context. The current profile also selects CUDA Whisper with
+The shared `config.yaml` preserves the conversation through long muted gameplay
+(`runtime.webrtc_idle_timeout_secs: null`), disables the wake phrase, enables
+conversation logs and Unity arcade tools, and carries the SeaWolf game context.
+The current profile also selects CUDA Whisper with
 `int8_float16`; use a compatible NVIDIA setup and the locked CUDA 12
 requirements. Startup, heartbeat, generation, and inference-queue safeguards
 remain active. Host audio device indexes are ignored by the WebRTC client.
 
 Explicit CLI flags remain available for diagnostics, but the paired flow above
-needs none. `-t local` retains ordinary `config.yaml`, and an explicit
+needs none. `-t local` uses the same `config.yaml`, and an explicit
 `--config` still selects the requested file. A stale `PIXELPILOT_CONFIG` shell
 or `.env` value does not override the paired branch's no-argument startup.
 
@@ -199,7 +199,7 @@ connected, an open channel, bot-ready, and an authorized usable local audio path
 
 ## Unity actions and address changes
 
-The SeaWolf profile enables tools for launching the four catalog games,
+The shared configuration enables tools for launching the four catalog games,
 returning to the menu, and changing the cabinet volume. Commands use an RTVI
 `server-message` containing `data.t: "seawolf-command"`, an ID and action.
 Unity returns a correlated `client-message` with
@@ -229,7 +229,7 @@ controls.
 | Muted icon but speech still arrives | Gate real outgoing samples; trackStatus alone is not audio muting |
 | No speech/reply | OS mic permission/device, actual sender/receiver audio, output device, VAD and inference logs |
 | Speaker feedback | Validate with a headset; Unity capture may lack browser echo cancellation |
-| Five-minute silent-session expiry | Confirm startup selected config.seawolf.yaml rather than ordinary config.yaml |
+| Five-minute silent-session expiry | Confirm `runtime.webrtc_idle_timeout_secs` is `null` in `config.yaml` |
 
 Validate a real spoken round trip on Quest and a second laptop. Remain muted for
 more than five minutes, then speak again; check the same intended conversation
