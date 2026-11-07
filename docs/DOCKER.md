@@ -151,13 +151,13 @@ hosted runners support this rootless BuildKit setup; a self-managed runner
 must permit its user namespaces/mount operations. No personal token is needed
 for CI. See [GitLab's BuildKit setup](https://docs.gitlab.com/ci/docker/using_buildkit/).
 
-Once this branch is merged to main and the first pipeline succeeds:
+To pull the latest published image and update a Compose deployment:
 
 ```bash
 IMAGE=registry.gitlab.com/polytechnique-montr-al/log89xx/26-3/equipe-9/pixelpilot
 # For this private project, use a deploy token with read_registry when prompted.
 docker login registry.gitlab.com
-docker pull "$IMAGE:latest"
+docker pull registry.gitlab.com/polytechnique-montr-al/log89xx/26-3/equipe-9/pixelpilot:latest
 docker compose pull
 docker compose up -d
 ```
