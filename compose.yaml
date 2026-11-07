@@ -1,0 +1,25 @@
+services:
+  bot:
+    image: ${PIXELPILOT_IMAGE:-registry.gitlab.com/polytechnique-montr-al/log89xx/26-3/equipe-9/pixelpilot:latest}
+    build:
+      context: ./bot
+    # SmallWebRTC/aiortc negotiates UDP media ports dynamically.
+    network_mode: host
+    init: true
+    restart: unless-stopped
+    environment:
+      PIXELPILOT_PROFILE: ${PIXELPILOT_PROFILE:-standard}
+      # Inherit an override only when set; otherwise honor the mounted YAML.
+      OLLAMA_BASE_URL:
+      PIPECAT_ICE_SERVERS: ${PIPECAT_ICE_SERVERS:-}
+    volumes:
+      - type: bind
+        source: ${PIXELPILOT_CONFIG_FILE:-./bot/config.yaml}
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - model-cache:/home/appuser/.cache
+
+volumes:
+  model-cache:

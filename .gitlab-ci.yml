@@ -1,0 +1,53 @@
+workflow:
+  auto_cancel:
+    # Keep a versioned build for every push, including closely spaced pushes.
+    on_new_commit: none
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"'
+    - when: never
+
+stages:
+  - publish
+
+publish_bot:
+  stage: publish
+  image:
+    name: moby/buildkit:v0.34.2-rootless
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  # Serialize registry/cache updates. The main-head check below also handles
+  # GitLab's default unordered queue and retries of older pipelines.
+  resource_group: bot-container
+  interruptible: false
+  timeout: 1h
+  before_script:
+    - mkdir -p ~/.docker
+    - |
+      registry_auth="$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')"
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$CI_REGISTRY" "$registry_auth" > ~/.docker/config.json
+  script:
+    - |
+      version="build-${CI_PIPELINE_IID}-${CI_COMMIT_SHORT_SHA}"
+      image_names="${CI_REGISTRY_IMAGE}:${version}"
+
+      main_ref="$(git ls-remote "$CI_REPOSITORY_URL" refs/heads/main)"
+      main_sha="$(printf '%s' "$main_ref" | cut -f1)"
+      test -n "$main_sha"
+      if [ "$main_sha" = "$CI_COMMIT_SHA" ]; then
+        image_names="${image_names},${CI_REGISTRY_IMAGE}:latest"
+      else
+        echo "A newer main commit exists; publishing only ${version}."
+      fi
+
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=bot \
+        --local dockerfile=bot \
+        --opt platform=linux/amd64 \
+        --opt "label:org.opencontainers.image.source=$CI_PROJECT_URL" \
+        --opt "label:org.opencontainers.image.revision=$CI_COMMIT_SHA" \
+        --opt "label:org.opencontainers.image.version=$version" \
+        --import-cache "type=registry,ref=${CI_REGISTRY_IMAGE}:buildcache" \
+        --export-cache "type=registry,ref=${CI_REGISTRY_IMAGE}:buildcache,mode=max" \
+        --output "type=image,\"name=${image_names}\",push=true"

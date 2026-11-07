@@ -32,7 +32,7 @@ merge into, or commit on `main`.
 I reviewed current official Pipecat documentation and the actual installed
 1.12.0 source. The latter matters because forwarding a keyword to a service does
 not necessarily configure its underlying client. The compatibility adapters in
-[services.py](../bot/services.py) and [local_audio.py](../bot/local_audio.py)
+[services.py](../bot/pixelpilot/services.py) and [local_audio.py](../bot/pixelpilot/local_audio.py)
 are deliberately tied to that pin; changing Pipecat requires rechecking them.
 This report supersedes implementation-status claims in the historical
 [failsafe review](FAILSAFE.md). That review is retained as supporting history.
@@ -165,7 +165,7 @@ Pipecat's existing error events; local errors remain visible in logs.
 
 ### 5. Bound conversation history without another inference job
 
-[history.py](../bot/history.py) limits the messages submitted at each generation
+[history.py](../bot/pixelpilot/history.py) limits the messages submitted at each generation
 to **24 messages** and **24,000 serialized characters**. It removes oldest
 complete user turns, preserving system/developer instructions and keeping tool
 calls and their results in the same turn. An oversized newest turn is rejected
@@ -243,7 +243,7 @@ acceptance check; fake-stream tests establish ordering, not hardware reliability
 
 ### 8. Validate configuration before allocating models
 
-[settings.py](../bot/settings.py) validates required sections, unknown fields,
+[settings.py](../bot/pixelpilot/settings.py) validates required sections, unknown fields,
 strict booleans/integers, nonblank strings, language-code syntax, finite numeric
 ranges, compatible CPU compute settings, URL shape, wake phrases, and the
 watchdog/generation relationship. Errors identify the file and field.

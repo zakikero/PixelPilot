@@ -1,5 +1,5 @@
 [project]
-name = "pipecat-quickstart"
+name = "pixelpilot"
 version = "0.1.0"
 description = "PixelPilot voice assistant with WebRTC and local audio"
 requires-python = ">=3.11"
@@ -12,6 +12,9 @@ dependencies = [
     "pydantic>=2.10,<3",
     "python-dotenv>=1.0,<2",
     "pyyaml>=6.0.2",
+    # CUDA 12 runtime for Whisper (CTranslate2) on NVIDIA GPUs; loaded by cuda_libraries.py.
+    "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "nvidia-cudnn-cu12>=9,<10; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
 [project.optional-dependencies]
@@ -33,3 +36,4 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+include = ["pixelpilot", "tests", "verify_noisy_speech.py", "verify_runtime.py"]

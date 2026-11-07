@@ -235,6 +235,20 @@ uv run bot.py --port 7861
 
 ## Connecting a launcher or another client
 
+On the `feature/seawolf-pipecat-webrtc` companion branches, run `uv run bot.py`
+from `bot` for either connection mode. In Unity choose **SeaWolf → Voice →
+Connection Mode → Same Computer** for a client on the same host, or **Quest to
+Laptop (LAN)** for a separate Quest/laptop pair. Same-computer mode uses
+`http://127.0.0.1:7860/api/offer`; LAN mode uses the laptop's selected LAN host
+with the same port/path. This branch uses the shared configuration
+and listens on port 7860, so no different server command is needed. See
+[the two-mode quick start](UNITY_CLIENT.md) for choosing the laptop address,
+Quest build policy, and the required TCP/UDP route.
+
+For the native SeaWolf Unity client, persistent muted sessions, and Quest/LAN
+networking, see [SeaWolf Unity client](UNITY_CLIENT.md).
+
+
 The Pipecat runner provides signaling and the test UI. A custom Pipecat client
 should use `@pipecat-ai/small-webrtc-transport`, paired with this server's
 SmallWebRTC transport. The endpoints are:
@@ -355,8 +369,14 @@ docker build -t pixelpilot bot
 docker run --rm -p 7860:7860 \
   --add-host=host.docker.internal:host-gateway \
   -e OLLAMA_BASE_URL=http://host.docker.internal:11434/v1 \
-  -v pixelpilot-cache:/home/appuser/.cache pixelpilot
+  -v "$PWD/bot/config.yaml:/config/config.yaml:ro" \
+  -v pixelpilot-cache:/home/appuser/.cache \
+  pixelpilot
 ```
+
+The image does not contain the YAML configuration file. It is mounted from the
+host on every launch, so edits take effect after restarting the container.
+The same file is used for local audio, browser WebRTC, and the Unity client.
 
 The configured model must exist on the reachable Ollama server. The named cache
 volume reuses model downloads between containers. The image health check probes
@@ -382,3 +402,35 @@ Restart VS Code after installation so the MCP server is loaded.
 
 - [Pipecat documentation](https://docs.pipecat.ai/)
 - [Pipecat examples](https://github.com/pipecat-ai/pipecat-examples)
+
+
+## Conversation logs for SeaWolf
+
+Plain `uv run bot.py` uses `bot/config.yaml`, which enables readable
+conversation transcripts at the normal INFO log level. Restart the running bot
+after updating the branch/configuration. Keep its terminal open while testing
+Unity or Quest. A typical conversation looks like this (illustrative text):
+
+```text
+2026-11-02 15:20:01.100 | INFO     | session=12ab34cd56ef | USER: "Bonjour, quels jeux sont disponibles ?"
+2026-11-02 15:20:04.200 | INFO     | session=12ab34cd56ef | AGENT: "Tu peux jouer à Sea Wolf Classic, Reborn ou Escape."
+2026-11-02 15:20:08.300 | INFO     | session=12ab34cd56ef | AGENT (interrupted): "Pour commencer..."
+```
+
+`USER` is the finalized recognized text added to the language model's context:
+check this line first when a game name or spoken question is misunderstood.
+`AGENT` is the completed response transcript from the assistant aggregator after
+TTS/transport output, rather than a stream of individual model tokens.
+Interruptions are marked, including interruptions before a complete text segment.
+Kokoro has no word timestamps, so an interrupted transcript can omit a partially
+played sentence; these logs do not prove that the headset speaker was audible.
+
+Each line has a timestamp and session ID; startup logs use `session=-` until a
+conversation exists. Newlines and control characters in transcript text are
+escaped so one turn remains one terminal line. This feature does not write audio
+recordings, create transcript files, or dump the model's complete context/system
+instructions. DEBUG service logs can be more verbose; INFO is sufficient here.
+
+To turn these transcript lines off, set `logging.log_conversations: false` in
+`bot/config.yaml` and restart the bot. `LOG_LEVEL=WARNING` or higher hides INFO
+transcripts even when conversation logging is enabled.

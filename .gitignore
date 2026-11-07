@@ -230,3 +230,6 @@ bot/.voice-samples/
 bot/.speech-eval/
 
 # Node.js (client/)
+
+# Local Docker deployment configuration
+bot/config.runtime.yaml

@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import yaml
 
-import bot
-from settings import CONFIG_PATH
+from pixelpilot import cli as bot
+from pixelpilot.settings import CONFIG_PATH
 
 
 class ConfigTests(unittest.TestCase):
@@ -127,7 +127,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(
             (whisper["model"], whisper["device"], whisper["compute_type"]), ("base", "cpu", "int8")
         )
-        self.assertIsNone(whisper["language"])
+        self.assertEqual(whisper["language"], self.config["whisper"]["language"])
 
     def test_invalid_root_is_rejected_with_the_file_path(self):
         with tempfile.TemporaryDirectory() as directory:

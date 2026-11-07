@@ -29,9 +29,9 @@ from pipecat.transports.base_input import BaseInputTransport
 from pipecat.transports.base_output import BaseOutputTransport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 
-from audio_filters import build_input_filter
-from settings import load_config
-from voice_pipeline import _load_in_thread, run_bot
+from pixelpilot.audio_filters import build_input_filter
+from pixelpilot.settings import load_config
+from pixelpilot.voice_pipeline import _load_in_thread, run_bot
 
 
 class ReplayInput(BaseInputTransport):

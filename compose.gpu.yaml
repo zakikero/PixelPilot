@@ -1,0 +1,4 @@
+# Apply alongside compose.yaml to expose an NVIDIA GPU to Whisper.
+services:
+  bot:
+    gpus: all
