@@ -4,4 +4,4 @@
 !pyproject.toml
 !uv.lock
 !*.py
-!config.yaml
+!config.seawolf.yaml

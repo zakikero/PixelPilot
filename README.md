@@ -56,6 +56,11 @@ for examples and the opt-out setting. Restart the bot after updating the branch.
 transports. [bot/voice_pipeline.py](bot/voice_pipeline.py) builds and runs the
 shared conversation pipeline.
 
+## Docker
+
+See [Docker deployment](docs/DOCKER.md) for runtime config mounts, WebRTC networking,
+GPU/CPU options, and automatic GitLab registry publishing on pushes to main.
+
 ## Documentation
 
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
