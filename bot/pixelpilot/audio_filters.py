@@ -16,7 +16,7 @@ from pipecat.audio.filters.base_audio_filter import BaseAudioFilter
 from pipecat.frames.frames import FilterControlFrame, FilterEnableFrame
 from pipecat.processors.frame_processor import FrameProcessor
 
-from settings import BOT_DIR
+from .settings import BOT_DIR
 
 
 class GuardedAudioFilter(BaseAudioFilter):

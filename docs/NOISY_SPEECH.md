@@ -72,7 +72,7 @@ flowchart LR
 ```
 
 Both WebRTC and local mode now use the same selection factory in
-[audio_filters.py](../bot/audio_filters.py). Filters run before speech detection
+[audio_filters.py](../bot/pixelpilot/audio_filters.py). Filters run before speech detection
 and transcription, so a suppressed bystander need not trigger downstream work.
 
 | `audio.input_filter` | Behavior |

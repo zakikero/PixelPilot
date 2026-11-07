@@ -29,7 +29,7 @@ from pipecat.turns.user_turn_strategies import (
     default_user_turn_start_strategies,
 )
 
-from conversation_logging import attach_conversation_logging
+from pixelpilot.conversation_logging import attach_conversation_logging
 
 
 class ConversationLoggingTests(unittest.IsolatedAsyncioTestCase):
@@ -168,9 +168,7 @@ class ConversationLoggingTests(unittest.IsolatedAsyncioTestCase):
             await self.assistant._handle_interruptions(InterruptionFrame())
             await self.assistant._handle_llm_end(LLMFullResponseEndFrame())
         await self.flush_events()
-        self.assertEqual(
-            self.info_messages(), ['AGENT (interrupted): "Voici le premier jeu."']
-        )
+        self.assertEqual(self.info_messages(), ['AGENT (interrupted): "Voici le premier jeu."'])
 
     async def test_empty_turns_are_skipped_but_empty_interruption_is_visible(self):
         attach_conversation_logging(self.user, self.assistant, enabled=True)
@@ -218,7 +216,7 @@ class ConsoleLoggingFormatTests(unittest.TestCase):
         # configure_logging replaces process-global sinks, so exercise it in
         # a child process that imports no model or transport implementation.
         script = """
-import bot
+from pixelpilot import cli as bot
 from loguru import logger
 bot.configure_logging({"logging": {"level": "INFO"}})
 logger.info("startup-probe")

@@ -4,7 +4,7 @@ import unittest
 
 from pipecat.processors.aggregators.llm_context import LLMContext, LLMContextMessage
 
-from history import trim_history
+from pixelpilot.history import trim_history
 
 
 class HistoryTests(unittest.TestCase):

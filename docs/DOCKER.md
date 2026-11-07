@@ -1,7 +1,7 @@
 # Docker deployment
 
 The image runs the SeaWolf SmallWebRTC agent as UID 10001, using the locked
-Python dependencies. It includes the SeaWolf defaults at `/app/config.yaml`;
+Python dependencies. It includes the shared SeaWolf defaults at `/app/config.yaml`;
 mount your own YAML at that path to change models, prompt, voice and bot
 behavior without rebuilding. Local host audio and optional RNNoise/VoxLock
 extras are not installed in this WebRTC image.
@@ -12,7 +12,7 @@ From the repository root:
 
 ```bash
 docker build --pull -t pixelpilot:local ./bot
-cp bot/config.seawolf.yaml bot/config.runtime.yaml
+cp bot/config.yaml bot/config.runtime.yaml
 ```
 
 Edit `bot/config.runtime.yaml`. The shipped SeaWolf profile uses CUDA; either
@@ -51,7 +51,7 @@ Keep the internal HTTP port at 7860 for the built-in health check.
 
 ## Compose
 
-The root `compose.yaml` mounts `bot/config.seawolf.yaml` by default and uses
+The root `compose.yaml` mounts `bot/config.yaml` by default and uses
 host networking. To build locally with your edited runtime file and CPU mode:
 
 ```bash

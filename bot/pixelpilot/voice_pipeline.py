@@ -35,11 +35,11 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from arcade_tools import ArcadeBridge, arcade_tools, offer_tools
-from conversation_logging import attach_conversation_logging
-from cuda_libraries import preload_cuda_libraries
-from follow_up_filter import FollowUpQuestionFilter
-from services import (
+from .arcade_tools import ArcadeBridge, arcade_tools, offer_tools
+from .conversation_logging import attach_conversation_logging
+from .cuda_libraries import preload_cuda_libraries
+from .follow_up_filter import FollowUpQuestionFilter
+from .services import (
     BoundedOllamaLLMService,
     ThreadedWhisperSTTService,
     check_ollama,

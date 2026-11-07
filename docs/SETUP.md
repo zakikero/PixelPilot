@@ -240,7 +240,7 @@ from `bot` for either connection mode. In Unity choose **SeaWolf → Voice →
 Connection Mode → Same Computer** for a client on the same host, or **Quest to
 Laptop (LAN)** for a separate Quest/laptop pair. Same-computer mode uses
 `http://127.0.0.1:7860/api/offer`; LAN mode uses the laptop's selected LAN host
-with the same port/path. This branch automatically selects the SeaWolf profile
+with the same port/path. This branch uses the shared configuration
 and listens on port 7860, so no different server command is needed. See
 [the two-mode quick start](UNITY_CLIENT.md) for choosing the laptop address,
 Quest build policy, and the required TCP/UDP route.
@@ -369,8 +369,14 @@ docker build -t pixelpilot bot
 docker run --rm -p 7860:7860 \
   --add-host=host.docker.internal:host-gateway \
   -e OLLAMA_BASE_URL=http://host.docker.internal:11434/v1 \
-  -v pixelpilot-cache:/home/appuser/.cache pixelpilot
+  -v "$PWD/bot/config.yaml:/config/config.yaml:ro" \
+  -v pixelpilot-cache:/home/appuser/.cache \
+  pixelpilot
 ```
+
+The image does not contain the YAML configuration file. It is mounted from the
+host on every launch, so edits take effect after restarting the container.
+The same file is used for local audio, browser WebRTC, and the Unity client.
 
 The configured model must exist on the reachable Ollama server. The named cache
 volume reuses model downloads between containers. The image health check probes
@@ -400,7 +406,7 @@ Restart VS Code after installation so the MCP server is loaded.
 
 ## Conversation logs for SeaWolf
 
-Plain `uv run bot.py` selects `bot/config.seawolf.yaml`, which enables readable
+Plain `uv run bot.py` uses `bot/config.yaml`, which enables readable
 conversation transcripts at the normal INFO log level. Restart the running bot
 after updating the branch/configuration. Keep its terminal open while testing
 Unity or Quest. A typical conversation looks like this (illustrative text):
@@ -426,7 +432,5 @@ recordings, create transcript files, or dump the model's complete context/system
 instructions. DEBUG service logs can be more verbose; INFO is sufficient here.
 
 To turn these transcript lines off, set `logging.log_conversations: false` in
-`bot/config.seawolf.yaml` and restart the bot. The ordinary `bot/config.yaml`
-retains its default false; enable the same setting there for `-t local` or an
-explicit alternate configuration. `LOG_LEVEL=WARNING` or higher hides INFO
+`bot/config.yaml` and restart the bot. `LOG_LEVEL=WARNING` or higher hides INFO
 transcripts even when conversation logging is enabled.

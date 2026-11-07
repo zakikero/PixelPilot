@@ -15,9 +15,9 @@ from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 from pipecat.utils.base_object import BaseObject
 
-import bot
-import voice_pipeline
-from settings import load_config
+from pixelpilot import cli as bot
+from pixelpilot import voice_pipeline
+from pixelpilot.settings import load_config
 
 
 class FinishOnStart(FrameProcessor):
