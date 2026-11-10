@@ -40,6 +40,7 @@ from .arcade_tools import ArcadeBridge, arcade_tools, offer_tools
 from .conversation_logging import attach_conversation_logging
 from .cuda_libraries import preload_cuda_libraries
 from .follow_up_filter import FollowUpQuestionFilter
+from .language_control import LanguageInputGate, RuntimeLanguageController
 from .localization import configure_session, session_language
 from .prompts import system_instruction
 from .services import (
@@ -58,13 +59,14 @@ class SessionPipeline(Pipeline):
     without releasing native resources twice after an ordinary conversation.
     """
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, language_controller=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.language_controller: RuntimeLanguageController | None = language_controller
         self._cleanup_task: asyncio.Task[None] | None = None
 
     async def cleanup(self):
         if self._cleanup_task is None:
-            self._cleanup_task = asyncio.create_task(super().cleanup())
+            self._cleanup_task = asyncio.create_task(self._cleanup_session())
         try:
             await asyncio.shield(self._cleanup_task)
         except asyncio.CancelledError:
@@ -72,6 +74,11 @@ class SessionPipeline(Pipeline):
             # processor cleanup still owns threads or GPU allocations.
             await self._cleanup_task
             raise
+
+    async def _cleanup_session(self):
+        if self.language_controller is not None:
+            await self.language_controller.close()
+        await super().cleanup()
 
 
 class SessionFailedError(RuntimeError):
@@ -215,19 +222,33 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         assistant_aggregator,
         enabled=config["logging"]["log_conversations"],
     )
+    gate = LanguageInputGate()
+    output = transport.output()
+    language_controller = RuntimeLanguageController(
+        config=config,
+        gate=gate,
+        stt=stt,
+        llm=llm,
+        tts=tts,
+        context=context,
+        user_aggregator=user_aggregator,
+        output=output,
+    )
     pipeline = SessionPipeline(
         [
             transport.input(),
             # Segmented Whisper needs speech boundaries before transcription.
             VADProcessor(vad_analyzer=vad),
+            gate,
             stt,
             user_aggregator,
             llm,
             FollowUpQuestionFilter(),
             tts,
-            transport.output(),
+            output,
             assistant_aggregator,
-        ]
+        ],
+        language_controller=language_controller,
     )
     # The worker now owns cleanup of the assembled processors and analyzers.
     cleanup.pop_all()
@@ -318,6 +339,9 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
             return
         pipeline = await _prepare_session_pipeline(transport, config)
         observers = list(observers or [])
+        language_controller = getattr(pipeline, "language_controller", None)
+        if language_controller is not None:
+            observers.append(language_controller)
         logging = config["logging"]
         if logging["metrics"]:
             observers.append(MetricsLogObserver())
@@ -351,6 +375,8 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
         )
         if bridge is not None:
             bridge.attach(worker.rtvi)
+        if language_controller is not None:
+            language_controller.attach(worker, bridge)
         runner = WorkerRunner(
             handle_sigint=runner_args.handle_sigint,
             handle_sigterm=runner_args.handle_sigterm,
@@ -370,6 +396,8 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
         async def on_pipeline_started(worker, frame):
             nonlocal pipeline_started
             pipeline_started = True
+            if language_controller is not None:
+                language_controller.ready.set()
             logger.info("Conversation {} is ready", session_id)
 
         @worker.event_handler("on_pipeline_finished")

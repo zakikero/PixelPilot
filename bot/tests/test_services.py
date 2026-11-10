@@ -59,12 +59,15 @@ class WhisperTests(unittest.IsolatedAsyncioTestCase):
         while not pending.done():
             await asyncio.sleep(0.005)
             ticks += 1
+            if not pending.done():
+                self.assertTrue(self.stt.has_pending_work)
         frames = await pending
         self.assertGreater(ticks, 3)
         self.assertTrue(all(identity != main_thread for identity in thread_ids))
         self.assertEqual(len(set(thread_ids)), 1)
         self.assertEqual([frame.text for frame in frames], ["hello "])
         self.stt.stop_processing_metrics.assert_awaited_once()
+        self.assertFalse(self.stt.has_pending_work)
 
     async def test_inference_failure_closes_its_metrics(self):
         self.stt._model = SimpleNamespace(
@@ -73,6 +76,7 @@ class WhisperTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "inference failed"):
             _ = [frame async for frame in self.stt.run_stt(bytes(1600))]
         self.stt.stop_processing_metrics.assert_awaited_once()
+        self.assertFalse(self.stt.has_pending_work)
 
     async def test_queued_question_is_not_separated_from_its_wake_phrase(self):
         texts = iter(["Hey Sea Wolf,", "tell me a game tip."])

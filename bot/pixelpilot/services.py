@@ -41,6 +41,16 @@ class ThreadedWhisperSTTService(WhisperSTTService):
         self._pending_text: list[str] = []
         self._coalesced_segments = 0
         self._max_coalesced_segments = max_pending_segments + 1
+        self._active_inferences = 0
+
+    @property
+    def has_pending_work(self) -> bool:
+        return bool(
+            self._active_inferences
+            or self._user_speaking
+            or not self._segment_queue.empty()
+            or self._pending_text
+        )
 
     def _transcribe(self, audio: bytes, language, hotwords, initial_prompt, threshold) -> str:
         if self._model is None:
@@ -57,6 +67,14 @@ class ThreadedWhisperSTTService(WhisperSTTService):
         )
 
     async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
+        self._active_inferences += 1
+        try:
+            async for frame in self._run_stt(audio):
+                yield frame
+        finally:
+            self._active_inferences -= 1
+
+    async def _run_stt(self, audio: bytes) -> AsyncGenerator[Frame, None]:
         language = cast(Language | None, assert_given(self._settings.language))
         await self.start_processing_metrics()
         try:
@@ -153,6 +171,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         # The gate decides per generation whether the context's tools are offered.
         self._tool_gate = tool_gate
         self.response_language: LanguageCode = response_language
+        self._active_generations = 0
         super().__init__(retry_on_timeout=False, **kwargs)
 
     def create_client(self, base_url=None, **kwargs):
@@ -170,7 +189,23 @@ class BoundedOllamaLLMService(OLLamaLLMService):
             ),
         )
 
+    @property
+    def has_pending_work(self) -> bool:
+        queued = getattr(self, "_sequential_runner_queue", None)
+        return bool(
+            self._active_generations
+            or self._function_call_tasks
+            or (queued is not None and not queued.empty())
+        )
+
     async def _process_context(self, context: LLMContext):
+        self._active_generations += 1
+        try:
+            await self._generate_context(context)
+        finally:
+            self._active_generations -= 1
+
+    async def _generate_context(self, context: LLMContext):
         removed = trim_history(context, **self._history_limits)
         if removed:
             logger.debug("Discarded {} old context messages", removed)
