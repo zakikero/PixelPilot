@@ -62,3 +62,45 @@ class HistoryTests(unittest.TestCase):
             self.assertLessEqual(len(context.get_messages()), 24)
             context.add_message({"role": "assistant", "content": "A short reply"})
         self.assertLessEqual(len(context.get_messages()), 25)
+
+
+def _conversation(turns: int) -> LLMContext:
+    messages = [{"role": "system", "content": "Tu es l'agent Sea Wolf."}]
+    for index in range(turns):
+        messages.append({"role": "user", "content": f"question {index}"})
+        messages.append({"role": "assistant", "content": f"réponse {index}"})
+    messages.append({"role": "user", "content": "dernière question"})
+    return LLMContext(messages=messages)
+
+
+class PlayerTurnLimitTests(unittest.TestCase):
+    def test_keeps_the_last_player_turns(self):
+        context = _conversation(6)
+        trim_history(context, max_messages=200, max_characters=100000, max_user_turns=4)
+        users = [m["content"] for m in context.get_messages() if m["role"] == "user"]
+        self.assertEqual(users, ["question 3", "question 4", "question 5", "dernière question"])
+        self.assertEqual(context.get_messages()[0]["role"], "system")
+
+    def test_idle_conversation_keeps_only_the_newest_turn(self):
+        context = _conversation(3)
+        trim_history(context, max_messages=200, max_characters=100000, forget_all=True)
+        self.assertEqual(
+            [m["content"] for m in context.get_messages()],
+            ["Tu es l'agent Sea Wolf.", "dernière question"],
+        )
+
+
+class IdleResetTests(unittest.TestCase):
+    def test_idle_after_the_delay_only(self):
+        from unittest.mock import patch
+
+        from services import BoundedOllamaLLMService
+
+        llm = object.__new__(BoundedOllamaLLMService)
+        llm._idle_reset_secs = 120.0
+        llm._last_turn_at = None
+        with patch("services.time.monotonic", side_effect=[0.0, 60.0, 181.0, 200.0]):
+            self.assertFalse(llm._idle())  # first turn
+            self.assertFalse(llm._idle())  # 60 s later
+            self.assertTrue(llm._idle())  # 121 s later
+            self.assertFalse(llm._idle())  # 19 s later

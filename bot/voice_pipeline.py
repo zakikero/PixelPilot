@@ -35,10 +35,19 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from arcade_tools import ArcadeBridge, arcade_tools, offer_tools
+from arcade_tools import (
+    NOT_UNDERSTOOD,
+    OFFER,
+    ArcadeBridge,
+    arcade_tools,
+    claims_action,
+    offer_tools,
+    rescue_action,
+)
 from conversation_logging import attach_conversation_logging
 from cuda_libraries import preload_cuda_libraries
 from follow_up_filter import FollowUpQuestionFilter
+from pronunciation import respell_for_tts
 from services import (
     BoundedOllamaLLMService,
     ThreadedWhisperSTTService,
@@ -128,6 +137,8 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
                 language=kokoro["language"],
                 speed=kokoro["speed"],
             ),
+            # English game names respelled for the French voice (speech only).
+            text_transforms=[("*", respell_for_tts)],
         )
     )
     cleanup.push_async_callback(tts.cleanup)
@@ -139,6 +150,9 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         limits=ollama,
         history=config["history"],
         tool_gate=offer_tools,
+        action_rescue=rescue_action,
+        action_fallback=NOT_UNDERSTOOD,
+        claims_action=claims_action,
         settings=BoundedOllamaLLMService.Settings(
             model=ollama["model"],
             system_instruction=ollama["system_instruction"],
@@ -208,7 +222,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
             stt,
             user_aggregator,
             llm,
-            FollowUpQuestionFilter(),
+            FollowUpQuestionFilter(fallback=OFFER),
             tts,
             transport.output(),
             assistant_aggregator,

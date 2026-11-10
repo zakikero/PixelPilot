@@ -141,6 +141,10 @@ class TurnSettings(SettingsModel):
 class HistorySettings(SettingsModel):
     max_messages: Annotated[int, Field(ge=2, le=200)] = 24
     max_characters: Annotated[int, Field(ge=1024, le=1000000)] = 24000
+    # Player turns kept, each with its replies and tool calls. None = no limit.
+    max_user_turns: Annotated[int, Field(ge=1, le=100)] | None = None
+    # Forget the conversation after this long without a player turn. None = never.
+    idle_reset_secs: Positive | None = None
 
 
 class RuntimeSettings(SettingsModel):
