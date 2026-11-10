@@ -15,6 +15,7 @@ from uuid import uuid4
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.observers.base_observer import BaseObserver
 from pipecat.observers.loggers.metrics_log_observer import MetricsLogObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker, ProcessorUnusablePolicy
@@ -39,6 +40,8 @@ from .arcade_tools import ArcadeBridge, arcade_tools, offer_tools
 from .conversation_logging import attach_conversation_logging
 from .cuda_libraries import preload_cuda_libraries
 from .follow_up_filter import FollowUpQuestionFilter
+from .localization import configure_session, session_language
+from .prompts import system_instruction
 from .services import (
     BoundedOllamaLLMService,
     ThreadedWhisperSTTService,
@@ -100,6 +103,7 @@ async def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> S
 
 
 async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> SessionPipeline:
+    language = session_language(config)
     whisper = config["whisper"]
     ollama = config["ollama"]
     kokoro = config["kokoro"]
@@ -110,22 +114,29 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         lambda: ThreadedWhisperSTTService(
             settings=ThreadedWhisperSTTService.Settings(
                 model=whisper["model"],
-                language=whisper["language"],
+                language=language.code,
                 hotwords=whisper["hotwords"],
-                initial_prompt=whisper["initial_prompt"],
+                initial_prompt=language.stt_initial_prompt,
             ),
             device=whisper["device"],
             compute_type=whisper["compute_type"],
             max_segment_secs=whisper["max_segment_secs"],
             max_pending_segments=whisper["max_pending_segments"],
+            # Local first-run decoding can exceed cloud-oriented defaults.
+            # A finalized transcript short-circuits this conservative wait.
+            ttfs_p99_latency=whisper["transcription_wait_secs"],
         )
     )
     cleanup.push_async_callback(stt.cleanup)
     tts = await _load_in_thread(
         lambda: KokoroTTSService(
+            # Cold local synthesis can exceed Pipecat's 3s context idle deadline.
+            # Kokoro closes completed contexts explicitly, so this does not add
+            # a playback delay after a successfully synthesized response.
+            stop_frame_timeout_s=kokoro["audio_context_timeout_secs"],
             settings=KokoroTTSService.Settings(
-                voice=kokoro["voice"],
-                language=kokoro["language"],
+                voice=language.tts_voice,
+                language=language.tts_language,
                 speed=kokoro["speed"],
             ),
         )
@@ -139,9 +150,10 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         limits=ollama,
         history=config["history"],
         tool_gate=offer_tools,
+        response_language=language.code,
         settings=BoundedOllamaLLMService.Settings(
             model=ollama["model"],
-            system_instruction=ollama["system_instruction"],
+            system_instruction=system_instruction(ollama["system_instruction"], language.code),
             temperature=ollama["temperature"],
             max_tokens=ollama["max_tokens"],
         ),
@@ -183,11 +195,14 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
 
     # Arcade tools act on the paired Unity client; their handlers ship with the schemas.
     context = (
-        LLMContext(tools=arcade_tools()) if config["arcade"]["tools_enabled"] else LLMContext()
+        LLMContext(tools=arcade_tools(language.code))
+        if config["arcade"]["tools_enabled"]
+        else LLMContext()
     )
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
+            user_turn_stop_timeout=whisper["transcription_wait_secs"] + 5,
             # Reuse the VAD frames produced before segmented Whisper.
             user_turn_strategies=UserTurnStrategies(start=start_strategies, stop=stop_strategies),
         ),
@@ -220,12 +235,27 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
 
 
 async def run_bot(
-    transport: BaseTransport, runner_args: RunnerArguments, config: dict[str, Any]
+    transport: BaseTransport,
+    runner_args: RunnerArguments,
+    config: dict[str, Any],
+    *,
+    observers: list[BaseObserver] | None = None,
 ) -> None:
     """Run one conversation until it ends, fails, or the client disconnects."""
     session_id = uuid4().hex[:12]
+    if "session_language" not in config:
+        config = configure_session(config, runner_args.body)
     with logger.contextualize(session_id=session_id):
-        await _run_session(transport, runner_args, config, session_id)
+        language = session_language(config)
+        logger.info(
+            "Session language={} source={} stt={} tts_language={} voice={}",
+            language.code,
+            language.source,
+            language.code,
+            language.tts_language,
+            language.tts_voice,
+        )
+        await _run_session(transport, runner_args, config, session_id, observers)
 
 
 async def _prepare_session_pipeline(transport, config) -> SessionPipeline:
@@ -251,7 +281,7 @@ async def _prepare_session_pipeline(transport, config) -> SessionPipeline:
     return pipeline
 
 
-async def _run_session(transport, runner_args, config, session_id: str) -> None:
+async def _run_session(transport, runner_args, config, session_id: str, observers=None) -> None:
     runner = None
     pipeline: SessionPipeline | None = None
     disconnected = False
@@ -287,13 +317,17 @@ async def _run_session(transport, runner_args, config, session_id: str) -> None:
             logger.info("WebRTC peer already closed; skipping model startup")
             return
         pipeline = await _prepare_session_pipeline(transport, config)
-        observers = []
+        observers = list(observers or [])
         logging = config["logging"]
         if logging["metrics"]:
             observers.append(MetricsLogObserver())
         runtime = config["runtime"]
         arcade = config["arcade"]
-        bridge = ArcadeBridge(arcade["command_timeout_secs"]) if arcade["tools_enabled"] else None
+        bridge = (
+            ArcadeBridge(arcade["command_timeout_secs"], language=session_language(config).code)
+            if arcade["tools_enabled"]
+            else None
+        )
         worker = PipelineWorker(
             pipeline,
             params=PipelineParams(

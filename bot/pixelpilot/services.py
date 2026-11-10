@@ -27,6 +27,7 @@ from pipecat.utils.time import time_now_iso8601
 from pipecat.utils.types import NOT_GIVEN, assert_given
 
 from .history import trim_history
+from .localization import LanguageCode
 
 
 class ThreadedWhisperSTTService(WhisperSTTService):
@@ -143,6 +144,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         limits: dict[str, Any],
         history: dict[str, Any],
         tool_gate: Callable[[LLMContext], bool] | None = None,
+        response_language: LanguageCode = "fr",
         **kwargs,
     ):
         self._limits = limits
@@ -150,6 +152,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         # Small local models call any advertised tool, even for plain questions.
         # The gate decides per generation whether the context's tools are offered.
         self._tool_gate = tool_gate
+        self.response_language: LanguageCode = response_language
         super().__init__(retry_on_timeout=False, **kwargs)
 
     def create_client(self, base_url=None, **kwargs):

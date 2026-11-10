@@ -19,6 +19,8 @@ from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import FunctionCallResultProperties, TTSSpeakFrame
 from pipecat.services.llm_service import FunctionCallParams
 
+from .localization import MESSAGES, LanguageCode, say
+
 COMMAND_TYPE = "seawolf-command"
 RESULT_TYPE = "seawolf-command-result"
 
@@ -37,7 +39,9 @@ _ACTION = re.compile(
     r"\b(lance[rsz]?|lan[cç]ons|d[ée]marre[rsz]?|ouvre[rsz]?|ouvrir|jou(?:e|er|es|ez|ons)|"
     r"mets|mettre|monte[rsz]?|baisse[rsz]?|coupe[rsz]?|augmente[rsz]?|diminue[rsz]?|remets|"
     r"retour(?:ne[rsz]?)?|reviens|revenir|quitte[rsz]?|volume|menu|plus fort|moins fort|"
-    r"trop fort|launch|start|play|open|mute|louder|quieter)\b",
+    r"trop fort|launch|start|play|open|mute|unmute|louder|quieter|turn (?:up|down|off|on)|"
+    r"turn (?:the )?(?:volume|sound)|set|raise|lower|"
+    r"increase|decrease|return|back|quit|exit)\b",
     re.IGNORECASE,
 )
 _QUESTION = re.compile(
@@ -47,7 +51,7 @@ _QUESTION = re.compile(
 )
 _IMPERATIVE = re.compile(
     r"\b(lance[rsz]?|d[ée]marre[rsz]?|ouvre[rsz]?|mets|monte[rsz]?|baisse[rsz]?|coupe[rsz]?|"
-    r"launch|start|open|mute)\b",
+    r"launch|start|open|mute|unmute|set|raise|lower|increase|decrease)\b",
     re.IGNORECASE,
 )
 
@@ -56,7 +60,12 @@ def wants_action(text: str) -> bool:
     """True when an utterance asks the cabinet to do something, not to explain."""
     if not _ACTION.search(text):
         return False
-    return not _QUESTION.search(text) or bool(_IMPERATIVE.search(text))
+    if not _QUESTION.search(text):
+        return True
+    # A question about an action does not request that action. A separate
+    # following imperative does ("How do I lower it? Lower it, please.").
+    following = re.split(r"[?!.]", text, maxsplit=1)
+    return len(following) == 2 and bool(_IMPERATIVE.search(following[1]))
 
 
 def _text(content: Any) -> str:
@@ -84,8 +93,9 @@ def offer_tools(context: Any) -> bool:
 class ArcadeBridge:
     """Send commands to the connected cabinet and wait for its correlated result."""
 
-    def __init__(self, timeout_secs: float):
+    def __init__(self, timeout_secs: float, *, language: LanguageCode = "fr"):
         self._timeout_secs = timeout_secs
+        self.language: LanguageCode = language
         self._rtvi: Any = None
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
 
@@ -111,7 +121,7 @@ class ArcadeBridge:
     async def send(self, action: str, **arguments: Any) -> dict[str, Any]:
         """Return the cabinet's result, or a failure if it is absent or silent."""
         if self._rtvi is None:
-            return {"ok": False, "message": "La borne n'est pas connectée."}
+            return {"ok": False, "message": say(self.language, "disconnected")}
         command_id = uuid4().hex
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[command_id] = future
@@ -121,7 +131,7 @@ class ArcadeBridge:
             )
             result = await asyncio.wait_for(future, self._timeout_secs)
         except TimeoutError:
-            result = {"ok": False, "message": "La borne n'a pas répondu à temps."}
+            result = {"ok": False, "message": say(self.language, "timeout")}
         finally:
             self._pending.pop(command_id, None)
         logger.info("Arcade command {} {}: {}", action, arguments, result)
@@ -133,9 +143,40 @@ def _bridge(params: FunctionCallParams) -> ArcadeBridge | None:
     return bridge if isinstance(bridge, ArcadeBridge) else None
 
 
-def _speakable(message: str) -> str:
-    """Unity's messages as Kokoro should read them."""
-    return message.replace(" %", " pour cent").strip()
+def _language(params: FunctionCallParams) -> LanguageCode:
+    bridge = _bridge(params)
+    return bridge.language if bridge else getattr(params.llm, "response_language", "fr")
+
+
+def _legacy_outcome(message: str, language: LanguageCode) -> str | None:
+    """Render recognized legacy results; never speak arbitrary client text."""
+    message = message.strip()
+    for translations in MESSAGES.values():
+        for key in ("disconnected", "timeout", "unknown_game", "unknown_volume", "missing_level"):
+            if message == translations[key]:
+                return say(language, key)
+    for game in GAMES.values():
+        if message.casefold() in {
+            f"{game} est déjà lancé.".casefold(),
+            f"{game} is already running.".casefold(),
+        }:
+            return say(language, "already_game", game=game)
+    if message.casefold() in {
+        "tu es déjà dans le menu.",
+        "vous êtes déjà dans le menu.",
+        "you are already in the menu.",
+    }:
+        return say(language, "already_menu")
+    volume = re.fullmatch(
+        r"(?:le )?volume (?:réglé à|set to) (\d{1,3})\s*(?:%|percent|pour cent)\.?",
+        message,
+        re.IGNORECASE,
+    )
+    if volume is not None and 0 <= int(volume[1]) <= 100:
+        return say(language, "volume", level=int(volume[1]))
+    if message.casefold() in {"le son est coupé.", "son coupé.", "the sound is muted."}:
+        return say(language, "muted")
+    return None
 
 
 async def _finish(params: FunctionCallParams, result: dict[str, Any], success: str) -> None:
@@ -143,33 +184,42 @@ async def _finish(params: FunctionCallParams, result: dict[str, Any], success: s
     if result["ok"]:
         spoken = success
     else:
-        spoken = f"Désolé, ça n'a pas marché. {_speakable(result['message'])}".strip()
+        language = _language(params)
+        detail = _legacy_outcome(str(result.get("message", "")), language)
+        spoken = f"{say(language, 'failed')} {detail or ''}".strip()
     await params.result_callback(result, properties=FunctionCallResultProperties(run_llm=False))
     await params.llm.push_frame(TTSSpeakFrame(spoken))
-
-
-def _already(result: dict[str, Any]) -> bool:
-    return "déjà" in result.get("message", "")
 
 
 async def launch_game(params: FunctionCallParams) -> None:
     """Tool handler: launch a catalog game or return to the game menu."""
     bridge = _bridge(params)
+    language = _language(params)
     game = params.arguments.get("jeu")
     if bridge is None:
-        result = {"ok": False, "message": "La borne n'est pas connectée."}
+        result = {"ok": False, "message": say(language, "disconnected")}
     elif game == MENU:
         result = await bridge.send("open_menu")
     elif game in GAMES:
         result = await bridge.send("launch_game", game=GAMES[game])
     else:
-        result = {"ok": False, "message": "Je ne connais pas ce jeu."}
-    if _already(result):
-        success = _speakable(result["message"])
+        result = {"ok": False, "message": say(language, "unknown_game")}
+    outcome = _legacy_outcome(str(result.get("message", "")), language)
+    if outcome:
+        success = outcome
+    elif str(result.get("message", "")).strip().casefold() not in {
+        "",
+        "fait",
+        "done",
+        "ok",
+        "success",
+        "succès",
+    }:
+        success = say(language, "done")
     elif game == MENU:
-        success = "D'accord, je retourne au menu."
+        success = say(language, "menu")
     else:
-        success = f"D'accord, je lance {GAMES.get(str(game), 'le jeu')}."
+        success = say(language, "launch", game=GAMES.get(str(game), "Sea Wolf"))
     await _finish(params, result, success)
 
 
@@ -187,33 +237,39 @@ def _level(value: Any) -> int | None:
 async def set_volume(params: FunctionCallParams) -> None:
     """Tool handler: set, raise, lower or mute the cabinet volume."""
     bridge = _bridge(params)
+    language = _language(params)
     mode = VOLUME_MODES.get(str(params.arguments.get("action")))
     level = _level(params.arguments.get("niveau"))
     if bridge is None:
-        result = {"ok": False, "message": "La borne n'est pas connectée."}
+        result = {"ok": False, "message": say(language, "disconnected")}
     elif mode is None:
-        result = {"ok": False, "message": "Réglage du volume inconnu."}
+        result = {"ok": False, "message": say(language, "unknown_volume")}
     elif mode == "set" and level is None:
-        result = {"ok": False, "message": "Il faut un niveau entre 0 et 100."}
+        result = {"ok": False, "message": say(language, "missing_level")}
     else:
         arguments: dict[str, Any] = {"mode": mode}
         if level is not None and mode != "mute":
             arguments["level"] = level
         result = await bridge.send("set_volume", **arguments)
-    success = f"D'accord. {_speakable(result['message'])}".strip()
-    if success == "D'accord.":
-        success = "D'accord, c'est fait."
+    outcome = _legacy_outcome(str(result.get("message", "")), language)
+    if language == "fr" and outcome:
+        success = f"D'accord. {outcome}"
+    else:
+        success = outcome or say(language, "volume_changed")
     await _finish(params, result, success)
 
 
-def arcade_tools() -> ToolsSchema:
+def arcade_tools(language: LanguageCode = "fr") -> ToolsSchema:
     """Tools advertised to the LLM; handlers are registered with their schemas."""
     return ToolsSchema(
         standard_tools=[
             FunctionSchema(
                 name="lancer_jeu",
                 description=(
-                    "Lance un jeu de la borne, ou revient au menu de sélection des jeux. "
+                    "Launch a cabinet game or return to the game menu. Use only for an explicit "
+                    "request to play, launch, switch games, or return to the menu."
+                    if language == "en"
+                    else "Lance un jeu de la borne, ou revient au menu de sélection des jeux. "
                     "À utiliser seulement quand le joueur demande de jouer, lancer, ouvrir "
                     "ou changer de jeu, ou de revenir au menu."
                 ),
@@ -224,7 +280,11 @@ def arcade_tools() -> ToolsSchema:
                         "description": (
                             "sea_wolf_classic = Sea Wolf Classic, sea_wolf_reborn = Sea Wolf Reborn, "
                             "sea_wolf_escape = Sea Wolf Escape, sea_wolf_hunt = Sea Wolf Hunt, "
-                            "menu = menu de sélection des jeux."
+                            + (
+                                "menu = game selection menu."
+                                if language == "en"
+                                else "menu = menu de sélection des jeux."
+                            )
                         ),
                     }
                 },
@@ -234,7 +294,9 @@ def arcade_tools() -> ToolsSchema:
             FunctionSchema(
                 name="regler_volume",
                 description=(
-                    "Change le volume général de la borne. À utiliser seulement quand le joueur "
+                    "Change the cabinet volume only when requested: set, raise, lower or mute it."
+                    if language == "en"
+                    else "Change le volume général de la borne. À utiliser seulement quand le joueur "
                     "demande de monter, baisser, couper ou régler le son."
                 ),
                 properties={
@@ -242,7 +304,10 @@ def arcade_tools() -> ToolsSchema:
                         "type": "string",
                         "enum": list(VOLUME_MODES),
                         "description": (
-                            "regler = mettre le volume à « niveau » ; monter / baisser = changer "
+                            "regler = set volume to niveau; monter / baisser = raise / lower by "
+                            "niveau points (20 if omitted); couper = mute."
+                            if language == "en"
+                            else "regler = mettre le volume à « niveau » ; monter / baisser = changer "
                             "de « niveau » points (20 si absent) ; couper = volume à 0."
                         ),
                     },
@@ -250,7 +315,11 @@ def arcade_tools() -> ToolsSchema:
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 100,
-                        "description": "Pourcentage de volume. Obligatoire pour regler.",
+                        "description": (
+                            "Volume percentage. Required for regler."
+                            if language == "en"
+                            else "Pourcentage de volume. Obligatoire pour regler."
+                        ),
                     },
                 },
                 required=["action"],
