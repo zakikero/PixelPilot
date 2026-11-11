@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock, Mock, patch
 import numpy as np
 from pipecat.frames.frames import FilterEnableFrame
 
-from audio_filters import GuardedAudioFilter, SpeakerIsolationFilter, build_input_filter
-from settings import load_config
+from pixelpilot.audio_filters import GuardedAudioFilter, SpeakerIsolationFilter, build_input_filter
+from pixelpilot.settings import load_config
 
 HAS_RNNOISE = importlib.util.find_spec("pyrnnoise") is not None
 HAS_VOXLOCK = importlib.util.find_spec("voxlock") is not None
@@ -45,13 +45,13 @@ class FilterChoiceTests(unittest.TestCase):
         for selection, extra in (("rnnoise", "denoise"), ("voxlock", "isolation")):
             with self.subTest(selection=selection):
                 self.audio["input_filter"] = selection
-                with patch("audio_filters.importlib.util.find_spec", return_value=None):
+                with patch("pixelpilot.audio_filters.importlib.util.find_spec", return_value=None):
                     with self.assertRaisesRegex(RuntimeError, f"--extra {extra}"):
                         build_input_filter(self.audio, "webrtc")
 
     def test_missing_reference_cannot_silently_auto_enroll_a_bystander(self):
         self.audio["input_filter"] = "voxlock"
-        with patch("audio_filters.importlib.util.find_spec", return_value=object()):
+        with patch("pixelpilot.audio_filters.importlib.util.find_spec", return_value=object()):
             with self.assertRaisesRegex(ValueError, "speaker_sample"):
                 build_input_filter(self.audio, "webrtc")
 

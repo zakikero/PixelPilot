@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-BOT_DIR = Path(__file__).resolve().parent
+BOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BOT_DIR / "config.yaml"
 Nonblank = Annotated[str, Field(min_length=1, pattern=r"\S")]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]

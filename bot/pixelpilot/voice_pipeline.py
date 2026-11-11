@@ -35,7 +35,7 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from arcade_tools import (
+from .arcade_tools import (
     NOT_UNDERSTOOD,
     OFFER,
     ArcadeBridge,
@@ -44,11 +44,11 @@ from arcade_tools import (
     offer_tools,
     rescue_action,
 )
-from conversation_logging import attach_conversation_logging
-from cuda_libraries import preload_cuda_libraries
-from follow_up_filter import FollowUpQuestionFilter
-from pronunciation import respell_for_tts
-from services import (
+from .conversation_logging import attach_conversation_logging
+from .cuda_libraries import preload_cuda_libraries
+from .follow_up_filter import FollowUpQuestionFilter
+from .pronunciation import respell_for_tts
+from .services import (
     BoundedOllamaLLMService,
     ThreadedWhisperSTTService,
     check_ollama,

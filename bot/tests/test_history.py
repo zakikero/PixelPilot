@@ -4,7 +4,7 @@ import unittest
 
 from pipecat.processors.aggregators.llm_context import LLMContext, LLMContextMessage
 
-from history import trim_history
+from pixelpilot.history import trim_history
 
 
 class HistoryTests(unittest.TestCase):
@@ -94,12 +94,12 @@ class IdleResetTests(unittest.TestCase):
     def test_idle_after_the_delay_only(self):
         from unittest.mock import patch
 
-        from services import BoundedOllamaLLMService
+        from pixelpilot.services import BoundedOllamaLLMService
 
         llm = object.__new__(BoundedOllamaLLMService)
         llm._idle_reset_secs = 120.0
         llm._last_turn_at = None
-        with patch("services.time.monotonic", side_effect=[0.0, 60.0, 181.0, 200.0]):
+        with patch("pixelpilot.services.time.monotonic", side_effect=[0.0, 60.0, 181.0, 200.0]):
             self.assertFalse(llm._idle())  # first turn
             self.assertFalse(llm._idle())  # 60 s later
             self.assertTrue(llm._idle())  # 121 s later

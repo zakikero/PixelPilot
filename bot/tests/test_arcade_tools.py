@@ -7,7 +7,7 @@ from typing import Any
 
 from pipecat.frames.frames import TTSSpeakFrame
 
-from arcade_tools import (
+from pixelpilot.arcade_tools import (
     CHEERS,
     COMMAND_TYPE,
     RESULT_TYPE,
@@ -18,7 +18,7 @@ from arcade_tools import (
     set_volume,
     wants_action,
 )
-from settings import load_config
+from pixelpilot.settings import load_config
 
 
 class IntentTests(unittest.TestCase):
@@ -228,7 +228,7 @@ class SchemaTests(unittest.TestCase):
         self.assertIs(tools["regler_volume"].handler, set_volume)
 
     def test_tools_are_opt_in_for_local_audio(self):
-        self.assertFalse(load_config()["arcade"]["tools_enabled"])
+        self.assertTrue(load_config()["arcade"]["tools_enabled"])
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from pipecat.services.llm_service import LLMService
 from pipecat.services.ollama.llm import OLLamaLLMService
 from test_arcade_tools import FakeRTVI
 
-from arcade_tools import (
+from pixelpilot.arcade_tools import (
     GAME_NOT_UNDERSTOOD,
     GAMES,
     NOT_UNDERSTOOD,
@@ -27,7 +27,7 @@ from arcade_tools import (
     resolve_command,
     set_volume,
 )
-from services import BoundedOllamaLLMService
+from pixelpilot.services import BoundedOllamaLLMService
 
 
 class ResolveCommandTests(unittest.TestCase):

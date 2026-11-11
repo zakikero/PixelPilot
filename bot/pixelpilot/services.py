@@ -34,7 +34,7 @@ from pipecat.transcriptions.language import Language
 from pipecat.utils.time import time_now_iso8601
 from pipecat.utils.types import NOT_GIVEN, assert_given
 
-from history import trim_history
+from .history import trim_history
 
 
 class ThreadedWhisperSTTService(WhisperSTTService):

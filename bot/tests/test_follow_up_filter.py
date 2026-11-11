@@ -10,7 +10,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.tests.utils import run_test
 
-from follow_up_filter import FollowUpQuestionFilter
+from pixelpilot.follow_up_filter import FollowUpQuestionFilter
 
 
 def chunks(text: str, size: int = 4) -> list[LLMTextFrame]:

@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from pronunciation import respell, respell_for_tts
+from pixelpilot.pronunciation import respell, respell_for_tts
 
 
 class RespellTests(unittest.TestCase):

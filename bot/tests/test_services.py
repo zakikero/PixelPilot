@@ -15,8 +15,8 @@ from pipecat.frames.frames import InputAudioRawFrame, LLMTextFrame, VADUserStopp
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
 
-from services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
-from settings import load_config
+from pixelpilot.services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
+from pixelpilot.settings import load_config
 
 
 class WhisperTests(unittest.IsolatedAsyncioTestCase):
@@ -298,7 +298,7 @@ class PreflightTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"data": []})
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-        with patch("services.httpx.AsyncClient", return_value=client):
+        with patch("pixelpilot.services.httpx.AsyncClient", return_value=client):
             with self.assertRaisesRegex(RuntimeError, "ollama pull"):
                 await check_ollama(config)
         self.assertEqual([request.method for request in requests], ["GET"])

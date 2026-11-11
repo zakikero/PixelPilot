@@ -12,13 +12,18 @@ from unittest.mock import AsyncMock, patch
 
 from pipecat.runner.types import SmallWebRTCRunnerArguments
 
-import bot
+from pixelpilot import cli as bot
 
 HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
 
 class TransportSelectionTests(unittest.TestCase):
-    def test_plain_launch_uses_paired_endpoint_and_seawolf_config(self):
+    def test_script_exports_webrtc_handler_for_runner_discovery(self):
+        import bot as entrypoint
+
+        self.assertIs(entrypoint.bot, bot.bot)
+
+    def test_plain_launch_uses_paired_endpoint_and_config(self):
         seen = []
         with (
             patch.dict(os.environ, {"PIXELPILOT_CONFIG": "/missing/stale-config.yaml"}),
@@ -26,7 +31,7 @@ class TransportSelectionTests(unittest.TestCase):
             patch("pipecat.runner.run.main", side_effect=lambda: seen.append(sys.argv.copy())),
         ):
             bot.main()
-            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.SEA_WOLF_CONFIG))
+            self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(bot.BOT_DIR / "config.yaml"))
             self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
             self.assertTrue(bot.load_config()["logging"]["log_conversations"])
         self.assertEqual(seen, [["bot.py", "-t", "webrtc", "--host", "0.0.0.0", "--port", "7860"]])
@@ -40,8 +45,8 @@ class TransportSelectionTests(unittest.TestCase):
         ):
             bot.main()
             self.assertEqual(os.environ["PIXELPILOT_CONFIG"], str(config_path))
-            self.assertEqual(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"], 300.0)
-            self.assertFalse(bot.load_config()["logging"]["log_conversations"])
+            self.assertIsNone(bot.load_config()["runtime"]["webrtc_idle_timeout_secs"])
+            self.assertTrue(bot.load_config()["logging"]["log_conversations"])
 
     def test_paired_defaults_preserve_runner_override_spellings(self):
         self.assertEqual(
@@ -103,7 +108,7 @@ class TransportSelectionTests(unittest.TestCase):
             patch.object(bot, "load_config", return_value=config),
             patch.object(bot, "configure_logging"),
             patch(
-                "local_audio.ValidatedLocalAudioTransport", return_value=transport
+                "pixelpilot.local_audio.ValidatedLocalAudioTransport", return_value=transport
             ) as local_transport,
             patch.object(bot, "run_bot", new_callable=AsyncMock) as run_bot,
             patch("pipecat.runner.run.main") as runner,
@@ -187,7 +192,7 @@ class AudioProbeLoggingTests(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import bot, os\n"
+                "from pixelpilot import cli as bot\nimport os\n"
                 "with bot._quiet_audio_probe():\n"
                 "    os.write(2, b'probe noise\\n')\n"
                 "os.write(2, b'runtime error\\n')",
@@ -205,7 +210,7 @@ class AudioProbeLoggingTests(unittest.TestCase):
             [
                 sys.executable,
                 "-c",
-                "import bot, os\n"
+                "from pixelpilot import cli as bot\nimport os\n"
                 "with bot._quiet_audio_probe():\n"
                 "    os.write(2, b'initialization detail\\n')\n"
                 "    raise RuntimeError('audio initialization failed')",
