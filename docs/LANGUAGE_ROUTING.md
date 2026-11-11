@@ -68,6 +68,13 @@ and tool state, verifies the applied settings, and returns a correlated
 `server-response` with `ok: true` and `status: "applied"`. A `get-language`
 client message reports confirmed and pending language state.
 
+Every Ollama inference also repeats the current application language beside the
+latest player question. This short reminder counters a small model imitating
+the language of earlier replies after a switch. It is added to a copy of the
+outgoing request, so saved transcripts and conversation history retain their
+original content and tool exchanges. Requests without a player turn receive
+the same language instruction for the greeting.
+
 The complete message formats, error codes, timeout/retry behavior, and Unity
 state handling are in [Unity runtime language integration](UNITY_RUNTIME_LANGUAGE.md).
 The default deadline is `runtime.language_change_timeout_secs: 120.0`.
@@ -251,3 +258,30 @@ Recordings are `runtime-switch-1-en.wav`, `runtime-switch-2-fr.wav`, and
 `bot/.speech-eval/`. Real Ollama language adherence and physical headset/human
 speech acceptance remain pending, including the French game-name recognition
 limitation noted above.
+
+**Response-language reinforcement, 2026-11-10**
+
+The real local `llama3.2:3b` model reproduced the reported mismatch: it replied
+in the language of prior conversation turns despite receiving an updated system
+instruction. A current-language reminder attached to the latest player message
+on every inference corrected the four reproduction cases, including a French
+request explicitly asking for French while English was selected.
+
+After the fix, twelve real-model generations across three seeds used the
+selected language. A real WebRTC English → French → English run also completed
+on one peer using the compact CPU Whisper profile, the real Ollama model, and
+Kokoro. Both changes were requested during the previous reply and acknowledged
+after it finished. All three turns returned speech and transcripts, and the
+report contained no pipeline errors. These runs verify the observed response
+language; they do not certify every game answer or physical headset playback.
+
+The regression suite ran 145 tests with 133 passing and 12 optional checks
+skipped. New request-level checks cover repeated language changes, preserved
+history, tool results, multimodal content, and initial greetings. Lint and type
+checks of the changed Python files passed. Local evidence is in
+`bot/.speech-eval/verify_language_enforcement.json`,
+`language-enforcement-unit-tests.log`, and
+`language-enforcement-media/runtime-language-switches.json`.
+
+Update the running PixelPilot process or rebuild its container from this
+revision to use the fix. The Unity language message contract is unchanged.

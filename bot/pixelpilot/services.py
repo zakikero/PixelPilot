@@ -28,6 +28,7 @@ from pipecat.utils.types import NOT_GIVEN, assert_given
 
 from .history import trim_history
 from .localization import LanguageCode
+from .prompts import turn_language_instruction
 
 
 class ThreadedWhisperSTTService(WhisperSTTService):
@@ -197,6 +198,27 @@ class BoundedOllamaLLMService(OLLamaLLMService):
             or self._function_call_tasks
             or (queued is not None and not queued.empty())
         )
+
+    def build_chat_completion_params(self, params_from_context) -> dict:
+        params = super().build_chat_completion_params(params_from_context)
+        messages = [dict(message) for message in params["messages"]]
+        instruction = turn_language_instruction(self.response_language)
+        for message in reversed(messages):
+            if message.get("role") != "user":
+                continue
+            content = message.get("content")
+            if isinstance(content, str):
+                message["content"] = f"{content}\n\n{instruction}"
+            else:
+                message["content"] = [*(content or []), {"type": "text", "text": instruction}]
+            break
+        else:
+            messages.append({"role": "user", "content": instruction})
+        # Ollama's Llama template supports user/assistant/tool turns. Reinforce the
+        # current setting beside the latest question, including after tool calls.
+        # Keep the recorded transcript and conversation history free of reminders.
+        params["messages"] = messages
+        return params
 
     async def _process_context(self, context: LLMContext):
         self._active_generations += 1
