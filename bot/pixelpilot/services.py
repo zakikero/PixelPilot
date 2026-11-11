@@ -9,7 +9,8 @@ Recheck these overrides before changing the Pipecat pin.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, cast
 
@@ -17,7 +18,14 @@ import httpx
 import numpy as np
 from loguru import logger
 from openai import AsyncOpenAI
-from pipecat.frames.frames import Frame, InputAudioRawFrame, TranscriptionFrame
+from pipecat.frames.frames import (
+    Frame,
+    FunctionCallsStartedFrame,
+    InputAudioRawFrame,
+    LLMTextFrame,
+    TranscriptionFrame,
+    TTSSpeakFrame,
+)
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.ollama.llm import OLLamaLLMService
@@ -164,15 +172,34 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         history: dict[str, Any],
         tool_gate: Callable[[LLMContext], bool] | None = None,
         response_language: LanguageCode = "fr",
+        action_rescue: Callable[[Any, LLMContext], Awaitable[bool]] | None = None,
+        action_fallback: str | Callable[[], str] | None = None,
+        claims_action: Callable[[str], bool] | None = None,
         **kwargs,
     ):
         self._limits = limits
-        self._history_limits = history
+        self._history_limits = {k: v for k, v in history.items() if k != "idle_reset_secs"}
+        self._idle_reset_secs = history.get("idle_reset_secs")
+        self._last_turn_at: float | None = None
         # Small local models call any advertised tool, even for plain questions.
         # The gate decides per generation whether the context's tools are offered.
         self._tool_gate = tool_gate
         self.response_language: LanguageCode = response_language
         self._active_generations = 0
+        # During an action turn the model's text is held back until it is known
+        # whether it called a tool. With a tool, only the tool's confirmation is
+        # spoken. Without one, the rescue may still act on a clear request
+        # (True = handled); otherwise the held reply is spoken, unless it claims
+        # an action that never happened, which becomes the fallback sentence.
+        self._action_rescue = action_rescue
+        self._claims_action = claims_action
+        self._held_text: list[LLMTextFrame] = []
+        # Small models sometimes write a tool call as JSON text. Nothing from the
+        # first "{" of a response on is ever spoken.
+        self._wrote_json = False
+        self._action_fallback = action_fallback
+        self._action_turn = False
+        self._tool_called = False
         super().__init__(retry_on_timeout=False, **kwargs)
 
     def create_client(self, base_url=None, **kwargs):
@@ -227,22 +254,89 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         finally:
             self._active_generations -= 1
 
+    def _fallback_text(self) -> str:
+        fallback = self._action_fallback
+        return fallback() if callable(fallback) else fallback or ""
+
+    def _idle(self) -> bool:
+        """True when the previous player turn is older than the idle reset delay."""
+        now = time.monotonic()
+        last, self._last_turn_at = self._last_turn_at, now
+        return (
+            self._idle_reset_secs is not None
+            and last is not None
+            and now - last > self._idle_reset_secs
+        )
+
     async def _generate_context(self, context: LLMContext):
-        removed = trim_history(context, **self._history_limits)
-        if removed:
+        idle = self._idle()
+        removed = trim_history(context, **self._history_limits, forget_all=idle)
+        if idle and removed:
+            logger.info("Conversation idle; forgot {} old messages", removed)
+        elif removed:
             logger.debug("Discarded {} old context messages", removed)
         tools = context.tools
-        withhold = (
-            tools is not NOT_GIVEN and self._tool_gate is not None and not self._tool_gate(context)
-        )
+        offered = tools is not NOT_GIVEN and (self._tool_gate is None or self._tool_gate(context))
+        withhold = tools is not NOT_GIVEN and not offered
         if withhold:
             context.set_tools(NOT_GIVEN)
+        self._action_turn = offered and self._action_fallback is not None
+        self._tool_called = False
+        self._held_text = []
+        self._wrote_json = False
+        self._spoke = False
         try:
             async with asyncio.timeout(self._limits["turn_timeout_secs"]):
                 await super()._process_context(context)
         finally:
             if withhold:
                 context.set_tools(tools)
+            action_turn, self._action_turn = self._action_turn, False
+            held, self._held_text = self._held_text, []
+        if not action_turn and not self._tool_called and self._wrote_json and not self._spoke:
+            # Only JSON, nothing spoken: act on a clear request, else say so.
+            if self._action_rescue is not None and await self._action_rescue(self, context):
+                return
+            if self._action_fallback is not None:
+                await self.push_frame(TTSSpeakFrame(self._fallback_text()))
+            return
+        if not action_turn or self._tool_called:
+            if held:
+                logger.debug("Dropped text around a tool call: {}", "".join(f.text for f in held))
+            return
+        if self._action_rescue is not None and await self._action_rescue(self, context):
+            return
+        reply = "".join(frame.text for frame in held)
+        claimed = self._claims_action is not None and self._claims_action(reply)
+        if not reply.strip() or self._wrote_json or claimed:
+            logger.info("Reply claims an action without a tool call: {!r}", reply)
+            await self.push_frame(TTSSpeakFrame(self._fallback_text()))
+            return
+        # An ordinary answer or conversation: speak it as usual.
+        for frame in held:
+            await self.push_frame(frame)
+
+    async def push_frame(self, frame: Frame, direction: FrameDirection = FrameDirection.DOWNSTREAM):
+        if isinstance(frame, LLMTextFrame) and direction == FrameDirection.DOWNSTREAM:
+            if self._wrote_json:
+                return
+            if "{" in frame.text:
+                self._wrote_json = True
+                logger.warning("Model wrote JSON (a tool call as text?); it is not spoken")
+                before = frame.text.split("{", 1)[0]
+                if not before:
+                    return
+                frame = LLMTextFrame(before)
+        if self._action_turn:
+            if isinstance(frame, FunctionCallsStartedFrame):
+                self._tool_called = True
+            elif isinstance(frame, LLMTextFrame):
+                # Held until the turn shows whether the model acted through a tool.
+                self._held_text.append(frame)
+                return
+        if isinstance(frame, LLMTextFrame) and frame.text.strip():
+            self._spoke = True
+        await super().push_frame(frame, direction)
 
     async def cleanup(self):
         try:

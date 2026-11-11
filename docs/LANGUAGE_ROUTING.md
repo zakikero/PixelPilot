@@ -285,3 +285,30 @@ checks of the changed Python files passed. Local evidence is in
 
 Update the running PixelPilot process or rebuild its container from this
 revision to use the fix. The Unity language message contract is unchanged.
+
+**Agent-context merge verification, 2026-11-10**
+
+Merged `amelioration-agent` into `feat/eng-fr-speech`. The Sea Wolf host
+personality, updated game facts, action rescue/validation, short history and
+French pronunciation improvements are retained. The game setting continues to
+select the response language; the incoming prompt's conversational language
+switching rule is replaced by the existing application-controlled language rules.
+Launch encouragements, clarification/error replies and generic-offer fallbacks
+follow the active language after every switch. Pronunciation respelling applies
+only to French speech and follows the live session setting.
+
+The combined regression suite ran 196 tests: 184 passed and 12 optional checks
+were skipped. Ruff and targeted type checks of the merged Python sources and
+language regression tests passed. The real local `llama3.2:3b`, compact CPU
+Whisper and Kokoro completed English → French → English over one WebRTC peer.
+Both switches were requested during speech and acknowledged after playback
+finished. All three turns returned speech and transcripts with no reported
+pipeline errors. The compact French recognizer again misheard the game title,
+and the model answered about Classic instead of Hunt; this run verifies
+switching and the observed response language, not game-answer accuracy or
+headset playback. The production CUDA recognition profile is unchanged.
+
+Local evidence is in `bot/.speech-eval/agent-merge-tests.log`,
+`agent-merge-server.log`, and
+`agent-merge-media/runtime-language-switches.json`. No Unity source changes
+were required for this backend merge.

@@ -36,13 +36,20 @@ from pipecat.turns.user_turn_strategies import (
 )
 from pipecat.workers.runner import WorkerRunner
 
-from .arcade_tools import ArcadeBridge, arcade_tools, offer_tools
+from .arcade_tools import (
+    ArcadeBridge,
+    arcade_tools,
+    claims_action,
+    offer_tools,
+    rescue_action,
+)
 from .conversation_logging import attach_conversation_logging
 from .cuda_libraries import preload_cuda_libraries
 from .follow_up_filter import FollowUpQuestionFilter
 from .language_control import LanguageInputGate, RuntimeLanguageController
-from .localization import configure_session, session_language
+from .localization import configure_session, say, session_language
 from .prompts import system_instruction
+from .pronunciation import respell_for_tts
 from .services import (
     BoundedOllamaLLMService,
     ThreadedWhisperSTTService,
@@ -135,6 +142,12 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         )
     )
     cleanup.push_async_callback(stt.cleanup)
+
+    async def pronounce(text: str, aggregation_type) -> str:
+        return await respell_for_tts(
+            text, aggregation_type, language=session_language(config).code
+        )
+
     tts = await _load_in_thread(
         lambda: KokoroTTSService(
             # Cold local synthesis can exceed Pipecat's 3s context idle deadline.
@@ -146,6 +159,8 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
                 language=language.tts_language,
                 speed=kokoro["speed"],
             ),
+            # English game names respelled for the French voice (speech only).
+            text_transforms=[("*", pronounce)],
         )
     )
     cleanup.push_async_callback(tts.cleanup)
@@ -158,6 +173,9 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         history=config["history"],
         tool_gate=offer_tools,
         response_language=language.code,
+        action_rescue=rescue_action,
+        action_fallback=lambda: say(session_language(config).code, "not_understood"),
+        claims_action=claims_action,
         settings=BoundedOllamaLLMService.Settings(
             model=ollama["model"],
             system_instruction=system_instruction(ollama["system_instruction"], language.code),
@@ -243,7 +261,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
             stt,
             user_aggregator,
             llm,
-            FollowUpQuestionFilter(),
+            FollowUpQuestionFilter(fallback=lambda: say(session_language(config).code, "offer")),
             tts,
             output,
             assistant_aggregator,

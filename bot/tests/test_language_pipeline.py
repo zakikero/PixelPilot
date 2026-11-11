@@ -9,7 +9,7 @@ from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.transports.base_transport import BaseTransport
 
 from pixelpilot import voice_pipeline
-from pixelpilot.localization import configure_session
+from pixelpilot.localization import LanguageCode, configure_session, resolve_language, say
 from pixelpilot.settings import load_config
 
 
@@ -54,6 +54,16 @@ class PipelineLanguageTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIn(
                             prompt_marker, llm.call_args.kwargs["settings"].system_instruction
                         )
+                        pronounce = tts.call_args.kwargs["text_transforms"][0][1]
+                        fallback = llm.call_args.kwargs["action_fallback"]
+                        for selected, spoken_title in (
+                            ("en", "Sea Wolf Hunt"),
+                            ("fr", "Si Woulf Heunnte"),
+                            ("en", "Sea Wolf Hunt"),
+                        ):
+                            config["session_language"] = resolve_language(config, {"language": selected})
+                            self.assertEqual(await pronounce("Sea Wolf Hunt", "sentence"), spoken_title)
+                            self.assertEqual(fallback(), say(cast(LanguageCode, selected), "not_understood"))
                     finally:
                         await pipeline.cleanup()
 

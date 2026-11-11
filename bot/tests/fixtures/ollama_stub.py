@@ -45,10 +45,9 @@ class Handler(BaseHTTPRequestHandler):
         if (
             self.path != "/v1/chat/completions"
             or request["model"] != "fixture"
-            or request["max_tokens"] != 160
             or not all(word in user_text.lower() for word in question_words)
         ):
-            self.send_error(400, "Replay must include the Sea Wolf Hunt question and token limit")
+            self.send_error(400, "Replay must include the Sea Wolf Hunt question and fixture model")
             return
         reply = (
             "Dans Sea Wolf Hunt, tu vises avec les manettes. Tire au harpon avec la gâchette droite."

@@ -8,7 +8,9 @@ from typing import Any
 from pipecat.frames.frames import TTSSpeakFrame
 
 from pixelpilot.arcade_tools import (
+    CHEERS,
     COMMAND_TYPE,
+    ENGLISH_CHEERS,
     RESULT_TYPE,
     ArcadeBridge,
     arcade_tools,
@@ -207,13 +209,12 @@ class ToolHandlerTests(unittest.IsolatedAsyncioTestCase):
         await call(launch_game, self.bridge, jeu="menu")
         self.rtvi.message = "Volume réglé à 60 %."
         await call(set_volume, self.bridge, action="regler", niveau=60)
+        launch, *others = SPOKEN
+        cheer = launch.removeprefix("D'accord, je lance Sea Wolf Reborn. ")
+        self.assertIn(cheer, CHEERS["sea_wolf_reborn"])
         self.assertEqual(
-            SPOKEN,
-            [
-                "D'accord, je lance Sea Wolf Reborn.",
-                "D'accord, je retourne au menu.",
-                "D'accord. Volume réglé à 60 pour cent.",
-            ],
+            others,
+            ["D'accord, je retourne au menu.", "D'accord. Volume réglé à 60 pour cent."],
         )
 
     async def test_failures_and_no_ops_say_what_happened(self):
@@ -260,13 +261,11 @@ class EnglishToolTests(unittest.IsolatedAsyncioTestCase):
         await call(launch_game, self.bridge, jeu="menu")
         self.rtvi.message = "Volume réglé à 60 %."
         await call(set_volume, self.bridge, action="regler", niveau=60)
+        cheer = SPOKEN[0].removeprefix("Okay, I'm launching Sea Wolf Hunt. ")
+        self.assertIn(cheer, ENGLISH_CHEERS["sea_wolf_hunt"])
         self.assertEqual(
-            SPOKEN,
-            [
-                "Okay, I'm launching Sea Wolf Hunt.",
-                "Okay, I'm returning to the menu.",
-                "The volume is set to 60 percent.",
-            ],
+            SPOKEN[1:],
+            ["Okay, I'm returning to the menu.", "The volume is set to 60 percent."],
         )
         self.assertEqual(self.rtvi.sent[-1]["level"], 60)
 

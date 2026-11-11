@@ -64,6 +64,11 @@ def session_language(config: dict[str, Any]) -> SessionLanguage:
 
 MESSAGES = {
     "en": {
+        "not_understood": "Sorry, I didn't understand.",
+        "which_game": "Which one: Classic, Reborn, Escape or Hunt?",
+        "game_not_understood": "Sorry, I didn't understand which game. Choose Classic, Reborn, Escape or Hunt.",
+        "offer": "I can explain a game or launch one for you.",
+        "game_missing_build": "{game} is unavailable in this build.",
         "disconnected": "The cabinet is not connected.",
         "timeout": "The cabinet did not respond in time.",
         "unknown_game": "I don't know that game.",
@@ -80,6 +85,11 @@ MESSAGES = {
         "volume_changed": "The volume has been updated.",
     },
     "fr": {
+        "not_understood": "Désolé, je n'ai pas compris.",
+        "which_game": "Lequel : Classic, Reborn, Escape ou Hunt ?",
+        "game_not_understood": "Désolé, je n'ai pas compris quel jeu. Tu as le choix entre Classic, Reborn, Escape et Hunt.",
+        "offer": "Je peux t'expliquer un jeu ou le lancer pour toi.",
+        "game_missing_build": "{game} est introuvable dans ce build.",
         "disconnected": "La borne n'est pas connectée.",
         "timeout": "La borne n'a pas répondu à temps.",
         "unknown_game": "Je ne connais pas ce jeu.",
