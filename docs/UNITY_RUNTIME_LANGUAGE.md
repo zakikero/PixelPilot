@@ -439,6 +439,16 @@ correlated `get-language` response after `bot-ready` is the capability check;
 an old agent can ignore the new command while its ordinary voice connection
 otherwise appears healthy.
 
+The Unity client also supports ordinary conversation with older agents. During
+its initial capability check only, a correlated RTVI `error-response` or three
+unanswered five-second queries selects a legacy mode. Push-to-talk becomes
+available after any held grip is released, and the status reads "LANGUAGE NOT
+SYNCED". No language is treated as confirmed, and no `set-language` requests
+are sent; the older agent retains its own language behavior. Reconnect probes
+again, and a valid late response to the last query restores synchronization.
+Once language support is confirmed, switch/query failures keep the normal input
+gate and recovery behavior rather than falling back to legacy conversation.
+
 With the existing dependencies and configured Ollama model available, start
 the WebRTC backend from `PixelPilot/bot/`:
 
