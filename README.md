@@ -71,6 +71,8 @@ GPU/CPU options, and automatic GitLab registry publishing on pushes to main.
 
 ## Documentation
 
+- [Player context improvement plan](docs/PLAYER_CONTEXT_IMPROVEMENT/README.md) — implementation steps for spoken language requests and dynamic launcher/game context across PixelPilot and Unity.
+
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
