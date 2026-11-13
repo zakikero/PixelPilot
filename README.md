@@ -55,6 +55,11 @@ profile after the current turn finishes, without reconnecting. Set
 Unity; a client can override the default with `request_data.language` in its
 existing WebRTC offer. See [language setup and tests](docs/LANGUAGE_ROUTING.md).
 
+On a compatible Unity client, explicit spoken English/French requests update the
+existing cabinet setting and reuse runtime switching. Observed launcher/game
+snapshots supply current context for subsequent replies. See the
+[implementation and validation report](docs/PLAYER_CONTEXT_IMPROVEMENT/IMPLEMENTATION_REPORT.md).
+
 WebRTC launch uses the shared profile. Its terminal shows INFO-level `USER:`
 transcripts and `AGENT:` responses with timestamps and session IDs;
 interrupted responses are marked. See [conversation logging](docs/SETUP.md#conversation-logs-for-seawolf)

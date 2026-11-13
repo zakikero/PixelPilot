@@ -1,18 +1,18 @@
 # Player context improvement: implementation plan
 
-**Status:** proposed design and execution checklist; no feature implementation is included.
+**Status:** implemented on the paired branches; see the [implementation and validation report](IMPLEMENTATION_REPORT.md). Licensed-editor/device acceptance remains outstanding.
 **Prepared:** 2026-11-13. **Branch in both repositories:** `feat/player-context-improvement`.
 
-Build two connected improvements:
+This branch implements two connected improvements:
 
 1. A player can explicitly ask for French or English. The request updates the existing Unity language setting, which drives the existing complete agent-language switch.
 2. The agent receives authoritative launcher/game state and uses the appropriate game information on subsequent replies.
 
-This README is the canonical implementation handoff. It should be sufficient to start a new chat with both repositories and complete the work without this conversation.
+This README retains the design contracts and execution checklist. The [implementation report](IMPLEMENTATION_REPORT.md) records delivered files, approaches, commit history, exact verification results and outstanding device checks. Shared [protocol fixtures](protocol-fixtures.json) are checked by both projects.
 
 ## Start here
 
-> Read this README and the applicable AGENTS.md instructions in both repositories. Implement the phases below in order, keeping matching feat/player-context-improvement branches. First revalidate the audited integration points against current code. Reuse ArcadeSettings, PipecatLanguageSync, RuntimeLanguageController, the existing SmallWebRTC connection and RTVI message router. Separate language-setting acceptance from final agent-language application so an active language tool cannot deadlock the runtime controller. Publish game context from confirmed Unity content lifecycle, including the additive periscope path. Complete the automated checks and report mocked, real-model, Unity scene and headset evidence separately. Preserve unrelated local changes. Do not infer successful gameplay from a launch-command acknowledgement.
+> Read this README and IMPLEMENTATION_REPORT.md with both repositories available. Review the implementation and remaining licensed-editor/headset acceptance gates. Preserve unrelated changes, reuse the existing canonical setting and transport, and do not reimplement the completed coordinators. The report distinguishes real WebRTC/worker tests from fixtures and unperformed hardware checks.
 
 ### Audited baseline
 
@@ -27,7 +27,9 @@ The new branches deliberately start from these language-enabled baselines. Befor
 
 The backend pins **Pipecat 1.12.0** in `bot/pyproject.toml`; the existing RTVI protocol is **2.1.0**. This plan adds version 1 of an application extension, not a new RTVI version.
 
-## 1. Existing behavior and the actual gaps
+## 1. Audited baseline behavior and addressed gaps
+
+This section describes the pre-implementation baseline and rationale. Current delivery and execution evidence are in IMPLEMENTATION_REPORT.md; the remaining sections retain the contracts and maintenance checklist.
 
 ### Language
 
@@ -85,7 +87,7 @@ Defaults for this implementation: English/French only; context describes confirm
 
 Reuse the existing ordered `chat` data channel and RTVI 2.1 envelopes. Preserve `client-ready` / `bot-ready`, pings, audio, existing cabinet actions and their results. Continue processing control packets while microphone input is gated.
 
-All message names below except the existing language/cabinet messages are **proposed additions**. Implement typed DTOs and validators on both sides before enabling callers. Examples use illustrative IDs; generate unique IDs in production.
+All message names below except the existing language/cabinet messages are **implemented application extensions** on this branch. Implement typed DTOs and validators on both sides before enabling callers. Examples use illustrative IDs; generate unique IDs in production.
 
 ### 3.1 Negotiate extension support once per ready peer
 
@@ -119,7 +121,9 @@ A new backend replies using `send_server_response`:
       "ok": true,
       "version": 1,
       "enabled": ["voice-language-request-v1", "player-context-v1"],
-      "context_epoch": "<server-generated-per-connection-token>"
+      "context_epoch": "<server-generated-per-connection-token>",
+      "game_registry_version": 1,
+      "language_request_timeout_secs": 360.0
     }
   }
 }
@@ -134,7 +138,7 @@ An old Unity client sends no capability packet, so a new bot must not claim that
 ### 3.2 Rules common to new messages
 
 - Scope everything to the active peer and connection generation. The backend creates a new context_epoch per connection; Unity discards callbacks from old peers.
-- Validate version, exact enum values, required fields, types and bounded strings before changing state. Proposed limits: 4 KiB extension payload, IDs/epoch at most 128 characters, nonnegative safe-integer revisions.
+- Validate version, exact enum values, required fields, types and bounded strings before changing state. Limits: 4 KiB extension payload, IDs/epoch at most 128 characters, nonnegative safe-integer revisions.
 - Use disjoint handlers for capabilities, player context, cabinet results and language completion. A transcript or speaking event is never an acknowledgement.
 - Same ID plus the same validated payload is idempotent within its replay horizon. Reuse of an ID with different content is an error. Cache at most 32 completed results per message family/connection; retain active operations separately until completion/deadline. After cache eviction, old language-command sequences and unknown/expired completion IDs are rejected without mutation, rather than treated as fresh requests.
 - Avoid blocking an RTVI receive callback while awaiting a tool, scene load, language application or a future packet. Record work and return; session-owned tasks handle waits.
@@ -306,7 +310,7 @@ Retain optional cause_command_id for diagnostics when a voice action initiated a
 | `sea_wolf_escape` | Sea Wolf Escape | `SeawolfEscape` | Additive periscope content plus helper scenes |
 | `sea_wolf_hunt` | Sea Wolf Hunt | `SeaWolf_Hunt` | Immersive single-scene path |
 
-Evidence: Unity `Assets/Arcade/GameCatalog.asset`, `Assets/Arcade/Games/*.asset`, `GameCatalog.cs` and `GameEntry.cs`. GameEntry currently has title, scene, description, controls and immersive fields, but no stable machine ID.
+Evidence: Unity `Assets/Arcade/GameCatalog.asset`, `Assets/Arcade/Games/*.asset`, `GameCatalog.cs` and `GameEntry.cs`. At the audited baseline, GameEntry had title, scene, description, controls and immersive fields but no stable machine ID. This branch adds that ID and migrates the four assets.
 
 Add a stable gameId to GameEntry and migrate the four assets with unique validated IDs matching the agent's existing tool IDs. Do not derive identity from translated labels, a list index or a player's transcript. Give the persistent resolver access to the existing GameCatalog independently of ArcadeGameManager: a Unity-serialized, non-JSON reference on PipecatClientConfig's Resources template can retain that catalog in builds. Preserve it through Instantiate(template), Instantiate(defaults) and JsonConvert.PopulateObject. Test missing/valid override files, invalid-override fallback, destination save/reload, direct Editor Play and Inspector JSON export; JSON must exclude the Unity object reference. Keep one catalog rather than a second divergent scene map.
 
@@ -428,11 +432,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** paired implementer. **Depends on:** this planning handoff.
 
-- [ ] Re-read applicable instructions, git status and current target-branch differences in both repositories.
-- [ ] Preserve unrelated Unity asset/package/project changes; stage only intended files.
-- [ ] Confirm language-enabled baselines, actual running backend version, four scene roots and startup launcher routes.
-- [ ] Inspect production config loading so the catalog reference survives override-file paths and builds.
-- [ ] Record which Python dependencies, Unity editor, model caches, Ollama and headset are available. Do not treat absent hardware as a passed check.
+- [x] Re-read applicable instructions, git status and current target-branch differences in both repositories.
+- [x] Preserve unrelated Unity asset/package/project changes; stage only intended files.
+- [x] Confirm language-enabled baselines, actual running backend version, four scene roots and startup launcher routes.
+- [x] Inspect production config loading so the catalog reference survives override-file paths and builds.
+- [x] Record which Python dependencies, Unity editor, model caches, Ollama and headset are available. Do not treat absent hardware as a passed check.
 
 **Gate:** an updated source map, unchanged existing transport behavior and a reproducible local test setup.
 
@@ -440,11 +444,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** both repositories. **Depends on:** Phase 0.
 
-- [ ] Add Python models and C# DTOs for capabilities, structured setting acceptance, voice-language-result, player snapshots, queries and errors.
-- [ ] Add shared representative JSON fixtures and invalid/legacy examples in both test suites.
-- [ ] Implement epoch/revision rules, bounded caches, per-message deadlines and capability state.
-- [ ] Create the session prompt state, language-operation record and lifecycle cleanup ownership.
-- [ ] Define typed completion events from RuntimeLanguageController and PipecatLanguageSync without changing existing language wire messages.
+- [x] Add Python models and C# DTOs for capabilities, structured setting acceptance, voice-language-result, player snapshots, queries and errors.
+- [x] Add shared representative JSON fixtures and invalid/legacy examples in both test suites.
+- [x] Implement epoch/revision rules, bounded caches, per-message deadlines and capability state.
+- [x] Create the session prompt state, language-operation record and lifecycle cleanup ownership.
+- [x] Define typed completion events from RuntimeLanguageController and PipecatLanguageSync without changing existing language wire messages.
 
 **Gate:** both implementations parse the same fixtures; unrelated RTVI packets and existing commands still route correctly.
 
@@ -452,11 +456,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** Unity. **Depends on:** Phase 1.
 
-- [ ] Add set_language to production PipecatVoiceCommands using ArcadeSettings.SetLanguage on the Unity thread.
-- [ ] Extend PipecatProtocol.CommandResult and command result types to preserve validated metadata.
-- [ ] Add intent revisions/origin tracking around the existing sync path, accounting for shared Changed events and same-value setters.
-- [ ] Return setting-accepted promptly, deduplicate command retries, and emit final applied/failed/superseded notifications from actual sync outcomes.
-- [ ] Preserve pings, audio output, old cabinet results, legacy fallback, input gates and fresh-grip rules.
+- [x] Add set_language to production PipecatVoiceCommands using ArcadeSettings.SetLanguage on the Unity thread.
+- [x] Extend PipecatProtocol.CommandResult and command result types to preserve validated metadata.
+- [x] Add intent revisions/origin tracking around the existing sync path, accounting for shared Changed events and same-value setters.
+- [x] Return setting-accepted promptly, deduplicate command retries, and emit final applied/failed/superseded notifications from actual sync outcomes.
+- [x] Preserve pings, audio output, old cabinet results, legacy fallback, input gates and fresh-grip rules.
 
 **Gate:** production command tests prove saved/UI setting behavior and no-op reconciliation; acceptance does not wait for the language application.
 
@@ -464,12 +468,12 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** PixelPilot. **Depends on:** Phases 1–2.
 
-- [ ] Extend ArcadeBridge's structured result validation without regressing game/volume results.
-- [ ] Add changer_langue plus clear-intent parsing, gate, argument checking, rescue, action-claim suppression and localized outcomes.
-- [ ] Replace the contradictory prompt rules; keep application-controlled applied-language behavior.
-- [ ] Add the session-owned operation coordinator, tool-settlement signal, final-result correlation and one-time target-language confirmation.
-- [ ] Retain the new capability-filtered tool through every runtime tool rebuild.
-- [ ] Handle disconnect, supersession, uncertain acceptance and failed profile application without deadlocks or false success.
+- [x] Extend ArcadeBridge's structured result validation without regressing game/volume results.
+- [x] Add changer_langue plus clear-intent parsing, gate, argument checking, rescue, action-claim suppression and localized outcomes.
+- [x] Replace the contradictory prompt rules; keep application-controlled applied-language behavior.
+- [x] Add the session-owned operation coordinator, tool-settlement signal, final-result correlation and one-time target-language confirmation.
+- [x] Retain the new capability-filtered tool through every runtime tool rebuild.
+- [x] Handle disconnect, supersession, uncertain acceptance and failed profile application without deadlocks or false success.
 
 **Gate:** a regression test leaves the language tool active, delivers Unity acceptance and runtime request, then proves the tool returns, the switch finishes and only one target-language confirmation is queued. Repeat through deterministic rescue.
 
@@ -477,11 +481,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** Unity. **Depends on:** Phase 1; may proceed alongside Phases 2–3.
 
-- [ ] Add stable GameEntry IDs and validate/migrate the four assets.
-- [ ] Add the persistent player-context publisher and independent catalog resolver.
-- [ ] Add lifecycle signals to ScreenFader/PeriscopeView; cover immersive, direct-load, return and failure paths.
-- [ ] Implement latest-snapshot retention, coalescing, acknowledgements, retries and query reconciliation.
-- [ ] Install/clean up once through PipecatVoiceBootstrap; test domain reload disabled and reconnect inside a game.
+- [x] Add stable GameEntry IDs and validate/migrate the four assets.
+- [x] Add the persistent player-context publisher and independent catalog resolver.
+- [x] Add lifecycle signals to ScreenFader/PeriscopeView; cover immersive, direct-load, return and failure paths.
+- [x] Implement latest-snapshot retention, coalescing, acknowledgements, retries and query reconciliation.
+- [ ] Run the licensed-editor domain-reload-disabled and in-game reconnect checks; bootstrap cleanup/rebinding is implemented and compiled.
 
 **Gate:** production scene tests report launcher → transitioning → correct game → launcher for all four roots, without helper-scene/temporary-host false transitions.
 
@@ -489,11 +493,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** PixelPilot. **Depends on:** Phases 1 and 4.
 
-- [ ] Add the validated per-session player-context controller and get/set routing.
-- [ ] Refactor approved shared/per-game knowledge, configuration validation and the single prompt composer.
-- [ ] Connect BoundedOllamaLLMService to one immutable state snapshot per request.
-- [ ] Keep context outside history; preserve tools, language fencing and all cleanup behavior.
-- [ ] Log accepted/rejected revisions and prompt revisions without full SDP, raw audio or unnecessary player data.
+- [x] Add the validated per-session player-context controller and get/set routing.
+- [x] Refactor approved shared/per-game knowledge, configuration validation and the single prompt composer.
+- [x] Connect BoundedOllamaLLMService to one immutable state snapshot per request.
+- [x] Keep context outside history; preserve tools, language fencing and all cleanup behavior.
+- [x] Log accepted/prompt revisions and expose structured rejection codes without full SDP, raw audio or unnecessary player data.
 
 **Gate:** inspect actual outgoing model messages to prove correct game and applied language, context survival after history trimming, no stale-block accumulation and no unsolicited generation.
 
@@ -501,9 +505,11 @@ Complete each phase before depending on it. Suggested commit scopes are descript
 
 **Owner:** both repositories. **Depends on:** Phases 3 and 5.
 
+Implementation and automated verification are delivered. The device/release gates below remain explicit; see the report. Checked implementation steps do not claim that an unperformed Unity scene or hardware gate passed.
+
 - [ ] Run the automated and live matrix below; save actual commands, versions, results and skipped checks.
 - [ ] Test game transitions concurrent with language requests, pending cabinet results and disconnects.
-- [ ] Update existing language/client/setup docs and this README's status with actual behavior and limitations.
+- [x] Update existing language/client docs and this README's status with actual behavior and limitations; detailed commands and outcomes are in IMPLEMENTATION_REPORT.md.
 - [ ] Prepare paired merge requests with links to each other, matching branch names, protocol fixtures and evidence.
 - [ ] Release the capability-gated backend before Unity; verify mixed-version combinations. Keep both capabilities independently disableable in validated config.
 - [ ] Roll back by disabling the new capabilities or reverting paired feature commits; retain saved language, ordinary conversation and the existing UI-driven language sync.
@@ -553,11 +559,11 @@ Human acceptance script:
 9. Simulate an unavailable scene, delayed messages and a disconnect during switching. Verify no false success, stale-state rollback or replayed confirmation.
 10. Restart Unity and confirm the canonical language remains selected. Record actual headset audibility and microphone behavior separately from logs.
 
-## 9. Proposed file map
+## 9. Implementation file map
 
-New names below are implementation targets, not existing files.
+The target modules below are implemented; the report records final file paths and verification scope.
 
-| Repository | Existing files to extend | Proposed additions |
+| Repository | Existing files to extend | Added modules/tests |
 | --- | --- | --- |
 | PixelPilot | `arcade_tools.py`, `language_control.py`, `voice_pipeline.py`, `services.py`, `prompts.py`, `localization.py`, `settings.py`, `config.yaml` | `bot/pixelpilot/player_context.py`, `session_prompt.py`, `language_requests.py`; focused tests and JSON fixtures |
 | Unity | `ArcadeSettings.cs` only if needed for intent events; `GameEntry.cs`, catalog assets; `ScreenFader.cs`, `PeriscopeView.cs`; existing Voice protocol/client/commands/language sync/bootstrap/config; validation suite | `Assets/Scripts/Voice/PipecatPlayerContextPublisher.cs`, `PipecatPlayerContextSync.cs`; production command/scene tests and fixtures |
@@ -568,7 +574,7 @@ Optional later work: finer round phases, observed pause/game-over state and rich
 
 ## 10. Version-grounded Pipecat references
 
-The design composition above is a proposal inferred from project code and these official version-pinned APIs; it has not been executed as a feature.
+The implementation follows project code and these official version-pinned APIs. Actual execution evidence and its limits are recorded in IMPLEMENTATION_REPORT.md.
 
 - [RTVI processor, v1.12.0](https://github.com/pipecat-ai/pipecat/blob/v1.12.0/src/pipecat/processors/frameworks/rtvi/processor.py): custom server messages, correlated server responses and custom client-message callbacks.
 - [RTVI models, v1.12.0](https://github.com/pipecat-ai/pipecat/blob/v1.12.0/src/pipecat/processors/frameworks/rtvi/models.py): protocol 2.1.0 and t/d envelopes.
@@ -579,4 +585,4 @@ The design composition above is a proposal inferred from project code and these 
 - [OpenAI adapter, v1.12.0](https://github.com/pipecat-ai/pipecat/blob/v1.12.0/src/pipecat/adapters/services/open_ai_adapter.py): prepends the service system instruction before request parameter construction.
 - [SmallWebRTC transport, v1.12.0](https://github.com/pipecat-ai/pipecat/blob/v1.12.0/src/pipecat/transports/smallwebrtc/transport.py): application messages on the existing peer.
 
-At planning time, source, protocol, tests and repository history were inspected. No application, model inference, Unity scene run or headset validation was performed. Those checks belong to Phase 6 and must be reported with actual evidence.
+The original planning audit was read-only. Implementation and verification have since been completed as recorded in IMPLEMENTATION_REPORT.md. Unity scene/headset and real-model acceptance remain outstanding; do not infer those outcomes from fixture, compiler or device-free results.
