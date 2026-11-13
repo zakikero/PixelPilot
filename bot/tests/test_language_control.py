@@ -391,6 +391,7 @@ class RuntimeLanguageTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(requests.close)
         self.llm.has_pending_work = True
         _, spoken, operation = await asyncio.wait_for(requests.request("en"), 0.5)
+        assert operation is not None
         self.assertIsNone(spoken)
         self.assertFalse(any(msg_id == runtime_request.msg_id for msg_id, _ in self.responses))
         state.set_context(PlayerContext(location="in_game", game_id="sea_wolf_hunt"))
@@ -406,5 +407,6 @@ class RuntimeLanguageTests(unittest.IsolatedAsyncioTestCase):
                 "settings_revision": 2, "language": "en", "status": "applied",
                 "runtime_request_id": runtime_request.msg_id,
             }))
+        assert requests._task is not None
         await asyncio.wait_for(requests._task, 1)
         self.llm.push_frame.assert_awaited_once()

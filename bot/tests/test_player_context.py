@@ -1,6 +1,8 @@
 """Control messages must update application state without creating dialogue."""
 
+import json
 import unittest
+from pathlib import Path
 from typing import Any
 
 from pixelpilot.player_context import (
@@ -69,3 +71,17 @@ class PlayerContextTests(unittest.TestCase):
         self.assertFalse(control.apply(SET_CONTEXT, "one", self.packet())["ok"])
         result = control.apply(CAPABILITIES, "caps", {"version": 1, "supported": [CONTEXT_CAPABILITY]})
         self.assertEqual(result["enabled"], [])
+
+    def test_shared_protocol_fixtures(self):
+        from pydantic import ValidationError
+
+        from pixelpilot.player_context import SetPlayerContext, VoiceLanguageResult
+
+        fixture = json.loads((Path(__file__).resolve().parents[2] / "docs" /
+                              "PLAYER_CONTEXT_IMPROVEMENT/protocol-fixtures.json").read_text())
+        for packet in fixture["contexts"]:
+            self.assertEqual(SetPlayerContext.model_validate(packet).revision, packet["revision"])
+        for packet in fixture["invalid_contexts"]:
+            with self.assertRaises(ValidationError):
+                SetPlayerContext.model_validate(packet)
+        self.assertEqual(VoiceLanguageResult.model_validate(fixture["voice_result"]["data"]["d"]).language, "en")

@@ -6,8 +6,11 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
-from pixelpilot.arcade_tools import arcade_tools, resolve_command
+from pipecat.processors.aggregators.llm_context import LLMContext
+
+from pixelpilot.arcade_tools import arcade_tools, offer_tools, player_command, resolve_command
 from pixelpilot.language_requests import LanguageRequests, language_intent
+from pixelpilot.localization import say
 from pixelpilot.player_context import CAPABILITIES, LANGUAGE_CAPABILITY, PlayerContextController
 from pixelpilot.session_prompt import SessionPromptState
 
@@ -17,6 +20,9 @@ class LanguageIntentTests(unittest.TestCase):
         for text, target in (("Speak English", "en"), ("Parle français", "fr"),
                              ("Peux-tu parler anglais ?", "en"), ("Please switch to French", "fr"),
                              ("Réponds en anglais", "en"), ("Change language", "ambiguous"),
+                             ("En français, s'il te plaît", "fr"), ("In English please.", "en"),
+                             ("Est-ce que tu peux me parler français ?", "fr"),
+                             ("I would like you to speak English", "en"),
                              ("Speak Spanish", "unsupported")):
             with self.subTest(text=text):
                 self.assertEqual(language_intent(text), target)
@@ -26,6 +32,15 @@ class LanguageIntentTests(unittest.TestCase):
         for text in ("Do not speak French", "Ne parle pas anglais", 'Say "speak French"',
                      "How do you say English in French?", "The game is in French", "Speak softly"):
             self.assertIsNone(language_intent(text), text)
+
+    def test_language_choice_after_clarification_is_an_action(self):
+        context = LLMContext([{"role": "user", "content": "Change language"},
+                              {"role": "assistant", "content": say("fr", "language_choice")},
+                              {"role": "user", "content": "English"}])
+        command = player_command(context)
+        assert command is not None
+        self.assertEqual(command.arguments, {"language": "en"})
+        self.assertTrue(offer_tools(context))
 
     def test_capability_controls_advertised_schema(self):
         self.assertNotIn("changer_langue", [t.name for t in arcade_tools().standard_tools])

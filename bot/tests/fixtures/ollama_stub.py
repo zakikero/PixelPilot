@@ -6,6 +6,7 @@ This server does not run a language model. Never use it as a production backend.
 """
 
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -41,11 +42,12 @@ class Handler(BaseHTTPRequestHandler):
         # Check that the question made it through STT without making a routing
         # fixture depend on perfect recognition of an English title in French.
         question_words = ("comment", "tire") if french else ("aim", "fire")
+        language_request = bool(re.match(r"^(?:Speak English|Parle français)\b", user_text))
         print(json.dumps({"recognized_question": user_text, "french": french}), flush=True)
         if (
             self.path != "/v1/chat/completions"
             or request["model"] != "fixture"
-            or not all(word in user_text.lower() for word in question_words)
+            or (not all(word in user_text.lower() for word in question_words) and not language_request)
         ):
             self.send_error(400, "Replay must include the Sea Wolf Hunt question and fixture model")
             return
@@ -54,6 +56,9 @@ class Handler(BaseHTTPRequestHandler):
             if french
             else "In Sea Wolf Hunt, aim with the controllers. Fire the harpoon with the right trigger."
         )
+        if language_request:
+            # Intentionally omit a tool call: verify the production action-rescue path.
+            reply = "D'accord." if french else "Okay."
         chunk = {
             "id": "fixture",
             "object": "chat.completion.chunk",
