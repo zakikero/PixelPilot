@@ -193,6 +193,12 @@ class ArcadeToolSettings(SettingsModel):
     command_timeout_secs: Annotated[Positive, Field(le=30)] = 4.0
 
 
+class PlayerContextSettings(SettingsModel):
+    enabled: bool = True
+    voice_language_requests: bool = True
+    language_request_timeout_secs: Annotated[Positive, Field(le=900)] = 360.0
+
+
 class BotSettings(SettingsModel):
     language: LanguageSettings = Field(default_factory=LanguageSettings)
     audio: AudioSettings = Field(default_factory=AudioSettings)
@@ -206,6 +212,7 @@ class BotSettings(SettingsModel):
     history: HistorySettings = Field(default_factory=HistorySettings)
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
     arcade: ArcadeToolSettings = Field(default_factory=ArcadeToolSettings)
+    player_context: PlayerContextSettings = Field(default_factory=PlayerContextSettings)
 
     @model_validator(mode="before")
     @classmethod
