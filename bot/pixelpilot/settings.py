@@ -8,6 +8,8 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from .player_context import GameId
+
 BOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BOT_DIR / "config.yaml"
 Nonblank = Annotated[str, Field(min_length=1, pattern=r"\S")]
@@ -199,6 +201,11 @@ class PlayerContextSettings(SettingsModel):
     language_request_timeout_secs: Annotated[Positive, Field(le=900)] = 360.0
 
 
+class GameFacts(SettingsModel):
+    title: Annotated[str, Field(min_length=1, max_length=80)]
+    facts: Annotated[str, Field(min_length=1, max_length=6000)]
+
+
 class BotSettings(SettingsModel):
     language: LanguageSettings = Field(default_factory=LanguageSettings)
     audio: AudioSettings = Field(default_factory=AudioSettings)
@@ -213,6 +220,16 @@ class BotSettings(SettingsModel):
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
     arcade: ArcadeToolSettings = Field(default_factory=ArcadeToolSettings)
     player_context: PlayerContextSettings = Field(default_factory=PlayerContextSettings)
+    game_knowledge: dict[GameId, GameFacts] = Field(default_factory=dict)
+
+    @field_validator("game_knowledge")
+    @classmethod
+    def complete_catalog(cls, value):
+        if value and set(value) != {
+            "sea_wolf_classic", "sea_wolf_reborn", "sea_wolf_escape", "sea_wolf_hunt"
+        }:
+            raise ValueError("game_knowledge must contain all four catalog IDs")
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -268,7 +285,14 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             validated["ollama"]["host"] = os.environ["OLLAMA_BASE_URL"]
         if "LOG_LEVEL" in os.environ:
             validated["logging"]["level"] = os.environ["LOG_LEVEL"].upper()
-        return BotSettings.model_validate(validated).model_dump()
+        effective = BotSettings.model_validate(validated).model_dump()
+        if effective["game_knowledge"]:
+            facts = "\n\n".join(
+                f"{game['title']}\n{game['facts']}"
+                for game in effective["game_knowledge"].values()
+            )
+            effective["ollama"]["system_instruction"] += "\n\nGAME REFERENCE FACTS\n" + facts
+        return effective
     except ValidationError as error:
         details = "; ".join(
             f"{'.'.join(map(str, item['loc']))}: {item['msg']}"

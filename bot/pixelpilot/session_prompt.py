@@ -38,6 +38,7 @@ class SessionPromptState:
         snapshot = snapshot or self.snapshot
         context = snapshot.context
         if context.location == "in_game":
+            assert context.game_id is not None
             title = GAME_TITLES[context.game_id]
             current = (f"The user is currently in {title} ({context.game_id}). "
                        "Active-round phase is unknown. Use this game's supplied facts and "
@@ -45,7 +46,7 @@ class SessionPromptState:
         elif context.location == "launcher":
             current = f"The user is in the launcher ({context.launcher_view}). No game is active."
         elif context.location == "transitioning":
-            target = GAME_TITLES.get(context.target_game_id, "another location")
+            target = GAME_TITLES.get(context.target_game_id or "", "another location")
             current = f"The user is transitioning to {target}; entry is not yet confirmed."
         else:
             current = "The user's current location/game is unknown. Ask which game when needed."

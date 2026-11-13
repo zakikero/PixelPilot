@@ -1,10 +1,16 @@
 """Control messages must update application state without creating dialogue."""
 
 import unittest
+from typing import Any
 
 from pixelpilot.player_context import (
-    CAPABILITIES, CONTEXT_CAPABILITY, GET_CONTEXT, LANGUAGE_CAPABILITY, SET_CONTEXT,
-    PlayerContext, PlayerContextController,
+    CAPABILITIES,
+    CONTEXT_CAPABILITY,
+    GET_CONTEXT,
+    LANGUAGE_CAPABILITY,
+    SET_CONTEXT,
+    PlayerContext,
+    PlayerContextController,
 )
 from pixelpilot.session_prompt import SessionPromptState
 
@@ -16,7 +22,7 @@ class PlayerContextTests(unittest.TestCase):
         self.controller.apply(CAPABILITIES, "caps", {
             "version": 1, "supported": [CONTEXT_CAPABILITY, LANGUAGE_CAPABILITY]})
 
-    def packet(self, revision=1, **fields):
+    def packet(self, revision: Any = 1, **fields):
         return {"version": 1, "context_epoch": self.controller.epoch,
                 "revision": revision, "location": "in_game",
                 "game_id": "sea_wolf_escape", **fields}

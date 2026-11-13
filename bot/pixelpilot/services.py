@@ -37,6 +37,7 @@ from pipecat.utils.types import NOT_GIVEN, assert_given
 from .history import trim_history
 from .localization import LanguageCode
 from .prompts import turn_language_instruction
+from .session_prompt import SessionPromptState
 
 
 class ThreadedWhisperSTTService(WhisperSTTService):
@@ -175,6 +176,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         action_rescue: Callable[[Any, LLMContext], Awaitable[bool]] | None = None,
         action_fallback: str | Callable[[], str] | None = None,
         claims_action: Callable[[str], bool] | None = None,
+        prompt_state: SessionPromptState | None = None,
         **kwargs,
     ):
         self._limits = limits
@@ -185,6 +187,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         # The gate decides per generation whether the context's tools are offered.
         self._tool_gate = tool_gate
         self.response_language: LanguageCode = response_language
+        self.prompt_state = prompt_state
         self._active_generations = 0
         # During an action turn the model's text is held back until it is known
         # whether it called a tool. With a tool, only the tool's confirmation is
@@ -229,7 +232,19 @@ class BoundedOllamaLLMService(OLLamaLLMService):
     def build_chat_completion_params(self, params_from_context) -> dict:
         params = super().build_chat_completion_params(params_from_context)
         messages = [dict(message) for message in params["messages"]]
-        instruction = turn_language_instruction(self.response_language)
+        snapshot = self.prompt_state.snapshot if self.prompt_state is not None else None
+        language = snapshot.language if snapshot is not None else self.response_language
+        if snapshot is not None and self.prompt_state is not None:
+            managed = {"role": "system", "content": self.prompt_state.render(snapshot)}
+            # The pinned adapter prepends the service instruction before this method.
+            # Keep separate context-originated system messages and all tool exchanges.
+            if messages and messages[0].get("role") == "system" and (
+                messages[0].get("content") == getattr(self.settings, "system_instruction", None)
+            ):
+                messages[0] = managed
+            else:
+                messages.insert(0, managed)
+        instruction = turn_language_instruction(language)
         for message in reversed(messages):
             if message.get("role") != "user":
                 continue
