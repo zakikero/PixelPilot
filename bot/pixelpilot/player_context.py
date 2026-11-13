@@ -124,6 +124,7 @@ class PlayerContextController:
         self._on_capabilities = on_capabilities
         self._cache = ReplyCache()
         self._closed = False
+        self._negotiated = False
 
     def state(self) -> dict:
         return {"context_epoch": self.epoch, "revision": self.revision,
@@ -156,9 +157,10 @@ class PlayerContextController:
                     return cached
                 # Negotiation is immutable for a peer; replay cannot downgrade it.
                 selected = frozenset(self._available.intersection(caps.supported))
-                if self.enabled and selected != self.enabled:
+                if self._negotiated and selected != self.enabled:
                     return {"ok": False, "code": "capabilities-already-negotiated"}
                 self.enabled = selected
+                self._negotiated = True
                 if self._on_capabilities:
                     self._on_capabilities()
                 result = {"ok": True, "version": 1, "enabled": sorted(self.enabled),
