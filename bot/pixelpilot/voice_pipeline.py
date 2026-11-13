@@ -414,10 +414,7 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
                 pipeline.context_controller = PlayerContextController(
                     pipeline.prompt_state, enabled=extensions["enabled"],
                     language_enabled=bool(bridge and extensions["voice_language_requests"]),
-                    on_capabilities=lambda: language_controller.context.set_tools(arcade_tools(
-                        language_controller.current.code,
-                        language_requests=bool(bridge and bridge.language_requests and
-                                               bridge.language_requests.supported))) if bridge else None,
+                    language_timeout=extensions["language_request_timeout_secs"],
                 )
                 pipeline.context_controller.attach(worker.rtvi)
                 if bridge is not None:
@@ -426,6 +423,10 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
                         bridge=bridge, timeout=extensions["language_request_timeout_secs"],
                     )
                     bridge.language_requests = pipeline.language_requests
+                    language_controller.llm.tools_provider = lambda: arcade_tools(
+                        language_controller.current.code,
+                        language_requests=bool(bridge.language_requests and bridge.language_requests.supported),
+                    )
                     worker.rtvi.add_event_handler("on_client_message", pipeline.language_requests.handle_message)
         runner = WorkerRunner(
             handle_sigint=runner_args.handle_sigint,

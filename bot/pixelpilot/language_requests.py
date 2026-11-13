@@ -19,18 +19,23 @@ from .player_context import LANGUAGE_CAPABILITY, ReplyCache, VoiceLanguageResult
 def language_intent(text: str) -> str | None:
     """Return en/fr, ambiguous/unsupported, or None; only explicit player intent."""
     plain = "".join(c for c in unicodedata.normalize("NFD", text.lower())
-                    if unicodedata.category(c) != "Mn")
+                    if unicodedata.category(c) != "Mn").replace("’", "'")
     if any(mark in plain for mark in ('"', '“', '”', '«', '»')) or re.search(
         r"\b(don'?t|do not|not|never|pas|jamais|translate|traduire|traduction|say .* in)\b", plain
     ):
         return None
+    plain = re.sub(r"^(?:hey|ok|salut) (?:sea|see) ?wolf[ ,:!]+", "", plain.strip())
+    direct = re.fullmatch(
+        r"(?:(?:in|en) (?:english|french|anglais|francais)(?:[ ,]+(?:please|s'il te plait|s'il vous plait))?|"
+        r"(?:english|french|anglais|francais)[ ,]+(?:please|s'il te plait|s'il vous plait))[.!?]*", plain)
     action = re.search(
-        r"^(?:please[ ,]+|can you |could you |would you |i want you to |"
-        r"s'il te plait[ ,]+|peux[- ]tu |pouvez[- ]vous |je veux que tu )*"
-        r"(?:speak|talk|respond|answer|switch|change|parle[rsz]?|repond[rsz]?|"
-        r"repondre|parler|passe[rz]?|change[rz]?|basculer|bascule)\b", plain.strip()
+        r"^(?:(?:please|s'il te plait|s'il vous plait)[ ,]+|(?:can|could|would) (?:you|we) |"
+        r"i (?:want|would like) you to |(?:peux[- ]tu|pouvez[- ]vous|tu peux|vous pouvez|"
+        r"est-ce que tu peux|est-ce que vous pouvez) (?:me |nous )?|je (?:veux|voudrais) que tu )*"
+        r"(?:speak|talk|respond|reply|answer|switch|change|use|parle[rsz]?|"
+        r"repond(?:s|ez|re)?|parler|passe[rz]?|change[rz]?|utilise[rz]?|basculer|bascule)\b", plain
     )
-    if not action or not re.search(
+    if not (action or direct) or not re.search(
         r"\b(english|french|anglais|francais|language|langue|spanish|espagnol|german|allemand)\b", plain
     ):
         return None
@@ -173,7 +178,8 @@ class LanguageRequests:
         try:
             while not self._closed and time.monotonic() < op.deadline:
                 if op.cancelled:
-                    return
+                    decision = {"ok": False, "status": "expired", "code": "cancelled-operation"}
+                    break
                 final = op.notification
                 if final is not None and op.settled:
                     if final.status != "applied":

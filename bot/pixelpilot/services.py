@@ -186,6 +186,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         # Small local models call any advertised tool, even for plain questions.
         # The gate decides per generation whether the context's tools are offered.
         self._tool_gate = tool_gate
+        self.tools_provider: Callable[[], Any] | None = None
         self.response_language: LanguageCode = response_language
         self.prompt_state = prompt_state
         self._active_generations = 0
@@ -235,6 +236,9 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         snapshot = self.prompt_state.snapshot if self.prompt_state is not None else None
         language = snapshot.language if snapshot is not None else self.response_language
         if snapshot is not None and self.prompt_state is not None:
+            logger.debug("LLM context revision={} language={} location={} game={}",
+                         snapshot.revision, snapshot.language, snapshot.context.location,
+                         snapshot.context.game_id)
             managed = {"role": "system", "content": self.prompt_state.render(snapshot)}
             # The pinned adapter prepends the service instruction before this method.
             # Keep separate context-originated system messages and all tool exchanges.
@@ -290,6 +294,8 @@ class BoundedOllamaLLMService(OLLamaLLMService):
             logger.info("Conversation idle; forgot {} old messages", removed)
         elif removed:
             logger.debug("Discarded {} old context messages", removed)
+        if self.tools_provider is not None:
+            context.set_tools(self.tools_provider())
         tools = context.tools
         offered = tools is not NOT_GIVEN and (self._tool_gate is None or self._tool_gate(context))
         withhold = tools is not NOT_GIVEN and not offered
@@ -305,7 +311,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
                 await super()._process_context(context)
         finally:
             if withhold:
-                context.set_tools(tools)
+                context.set_tools(self.tools_provider() if self.tools_provider is not None else tools)
             action_turn, self._action_turn = self._action_turn, False
             held, self._held_text = self._held_text, []
         if not action_turn and not self._tool_called and self._wrote_json and not self._spoke:

@@ -358,6 +358,12 @@ def player_command(context: Any, *, guard: bool = True) -> ArcadeCommand | None:
     text = last_player_request(context)
     if text is None:
         return None
+    previous = last_agent_text(context)
+    if previous and any(say(code, "language_choice") in previous for code in ("en", "fr")):
+        choice = _plain(text).strip(" .?!,\t\n")
+        target = {"english": "en", "anglais": "en", "french": "fr", "francais": "fr"}.get(choice)
+        if target:
+            return ArcadeCommand("changer_langue", {"language": target})
     command = resolve_command(text)
     plain = _plain(text)
     games = [game for game, alias in _GAME_ALIASES.items() if alias.search(plain)]
@@ -404,7 +410,7 @@ def offer_tools(context: Any) -> bool:
     if wants_action(text):
         return True
     command = player_command(context, guard=False)
-    return command is not None and command.tool == "lancer_jeu"
+    return command is not None and command.tool in {"lancer_jeu", "changer_langue"}
 
 
 class ArcadeBridge:
@@ -633,7 +639,8 @@ def _checked_arguments(params: FunctionCallParams, tool: str) -> dict[str, Any]:
 async def launch_game(params: FunctionCallParams) -> None:
     """Tool handler: launch a catalog game or return to the game menu."""
     context = getattr(params, "context", None)
-    if context is not None and language_intent(last_player_request(context) or "") is not None:
+    requested = player_command(context, guard=False) if context is not None else None
+    if requested is not None and requested.tool == "changer_langue":
         await change_language(params)
         return
     language = _language(params)
@@ -653,7 +660,8 @@ async def launch_game(params: FunctionCallParams) -> None:
 async def set_volume(params: FunctionCallParams) -> None:
     """Tool handler: set, raise, lower or mute the cabinet volume."""
     context = getattr(params, "context", None)
-    if context is not None and language_intent(last_player_request(context) or "") is not None:
+    requested = player_command(context, guard=False) if context is not None else None
+    if requested is not None and requested.tool == "changer_langue":
         await change_language(params)
         return
     arguments = _checked_arguments(params, "regler_volume")
@@ -667,8 +675,8 @@ async def change_language(params: FunctionCallParams) -> None:
     """The accepted preference is recorded now; success speech belongs to the coordinator."""
     bridge = _bridge(params)
     language = _language(params)
-    text = last_player_request(params.context)
-    target = language_intent(text or "")
+    command = player_command(params.context, guard=False)
+    target = command.arguments["language"] if command is not None and command.tool == "changer_langue" else None
     if target is None:
         await _finish(params, {"ok": False, "code": "not-requested"}, say(language, "not_understood"))
         return

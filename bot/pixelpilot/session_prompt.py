@@ -16,6 +16,7 @@ GAME_TITLES = {
 class PromptSnapshot:
     language: LanguageCode
     context: PlayerContext
+    revision: int | None = None
 
 
 class SessionPromptState:
@@ -27,8 +28,8 @@ class SessionPromptState:
     def context(self):
         return self.snapshot.context
 
-    def set_context(self, context: PlayerContext):
-        self.snapshot = replace(self.snapshot, context=context)
+    def set_context(self, context: PlayerContext, *, revision: int | None = None):
+        self.snapshot = replace(self.snapshot, context=context, revision=revision)
 
     def set_language(self, language: LanguageCode):
         # Merge onto the latest state: a game update may have arrived during drain.

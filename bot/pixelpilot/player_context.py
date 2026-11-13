@@ -17,6 +17,7 @@ LANGUAGE_CAPABILITY = "voice-language-request-v1"
 CAPABILITIES = "player-context-capabilities"
 SET_CONTEXT = "set-player-context"
 GET_CONTEXT = "get-player-context"
+GAME_REGISTRY_VERSION = 1
 
 
 class ProtocolModel(BaseModel):
@@ -110,13 +111,14 @@ class ReplyCache:
 
 
 class PlayerContextController:
-    def __init__(self, prompt_state, *, enabled=True, language_enabled=False,
+    def __init__(self, prompt_state, *, enabled=True, language_enabled=False, language_timeout=360.0,
                  on_capabilities: Callable[[], None] | None = None):
         self.prompt_state = prompt_state
         self.epoch = uuid4().hex
         self.revision: int | None = None
         self.enabled: frozenset[str] = frozenset()
         self._available = set()
+        self.language_timeout = language_timeout
         if enabled:
             self._available.add(CONTEXT_CAPABILITY)
         if language_enabled:
@@ -164,7 +166,8 @@ class PlayerContextController:
                 if self._on_capabilities:
                     self._on_capabilities()
                 result = {"ok": True, "version": 1, "enabled": sorted(self.enabled),
-                          "context_epoch": self.epoch}
+                          "context_epoch": self.epoch, "game_registry_version": GAME_REGISTRY_VERSION,
+                          "language_request_timeout_secs": self.language_timeout}
                 self._cache.remember(request_id, data, result)
                 return result
             packet = SetPlayerContext.model_validate(data)
@@ -181,7 +184,7 @@ class PlayerContextController:
                 "version", "context_epoch", "revision"}))
             if packet.revision == self.revision and context != self.prompt_state.context:
                 return {"ok": False, "code": "revision-conflict", **self.state()}
-            self.prompt_state.set_context(context)
+            self.prompt_state.set_context(context, revision=packet.revision)
             self.revision = packet.revision
             logger.info("Player context revision={} location={} game={}",
                         self.revision, context.location, context.game_id)
