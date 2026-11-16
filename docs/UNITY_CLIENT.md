@@ -161,10 +161,12 @@ ends the session before model allocation. During the connection, an RTVI
 `set-language` client message can update the whole agent after the current turn
 finishes, without reconnecting. `get-language` reports active and pending state.
 
-This is an agent-side capability; the Unity client has not been modified to
-send the flag or runtime message. Use the
-[Unity runtime language integration guide](UNITY_RUNTIME_LANGUAGE.md) as context
-for that work; it defines the exact correlated `server-response` contract.
+The Unity client implements startup/runtime language synchronization through
+PipecatVoiceClient and PipecatLanguageSync. The
+[Unity runtime language integration guide](UNITY_RUNTIME_LANGUAGE.md) defines
+the correlated `server-response` contract. The paired player-context branch also
+implements negotiated spoken language actions and observed launcher/game snapshots;
+see the [implementation report](PLAYER_CONTEXT_IMPROVEMENT/IMPLEMENTATION_REPORT.md).
 See also [language routing and Unity-free verification](LANGUAGE_ROUTING.md).
 
 The inspected pinned environment is Pipecat `1.12.0`, RTVI protocol `2.1.0`.

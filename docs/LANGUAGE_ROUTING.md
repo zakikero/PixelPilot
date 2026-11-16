@@ -4,7 +4,8 @@ PixelPilot selects one language when a session starts. The same profile controls
 Whisper recognition, the LLM response instruction, Kokoro synthesis, tool
 descriptions, and fixed spoken confirmations. A runtime `set-language` message
 can select a new profile on the same connection after the old turn finishes.
-Unity integration can follow agent-side testing.
+Unity integration is implemented on the paired player-context branch. See the
+[implementation report](PLAYER_CONTEXT_IMPROVEMENT/IMPLEMENTATION_REPORT.md).
 
 | Flag | Recognition | Voice | Synthesis language |
 | --- | --- | --- | --- |
@@ -12,8 +13,11 @@ Unity integration can follow agent-side testing.
 | `en` | English | `af_heart` | `en-US` |
 
 The game setting is authoritative. The LLM is instructed to retain the selected
-language even if the player uses another language or asks for a switch. This
-is a model instruction, not a deterministic guarantee of generated text; test
+language if the player uses another language. On capable Unity clients, an explicit
+switch request invokes `changer_langue`, updates the canonical setting and follows
+the existing runtime synchronization path. A preference acceptance is separate from
+the final speech-profile acknowledgement. This is a model instruction, not a
+deterministic guarantee of generated text; test
 the deployed Ollama model before accepting its language adherence. A recognizer
 forced to one language also may not transcribe an opposite-language utterance
 accurately.

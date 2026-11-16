@@ -79,7 +79,8 @@ class RuntimeLanguageController(BaseObserver):
     rather than accepting new input with mismatched services.
     """
 
-    def __init__(self, *, config, gate, stt, llm, tts, context, user_aggregator, output):
+    def __init__(self, *, config, gate, stt, llm, tts, context, user_aggregator, output,
+                 prompt_state=None):
         super().__init__()
         self.config = config
         self.gate = gate
@@ -89,6 +90,8 @@ class RuntimeLanguageController(BaseObserver):
         self.context = context
         self.user_aggregator = user_aggregator
         self.output = output
+        self.prompt_state = prompt_state
+        self.result_listeners = []
         self.current: SessionLanguage = session_language(config)
         self.pending: SessionLanguage | None = None
         self.worker: Any = None
@@ -233,6 +236,8 @@ class RuntimeLanguageController(BaseObserver):
 
     def _remember(self, request_id, code, result):
         self._completed[request_id] = (code, result)
+        for listener in self.result_listeners:
+            listener(request_id, code, dict(result))
         while len(self._completed) > 32:
             self._completed.popitem(last=False)
 
@@ -256,6 +261,8 @@ class RuntimeLanguageController(BaseObserver):
                 instruction = system_instruction(
                     self.config["ollama"]["system_instruction"], selected.code
                 )
+                if self.prompt_state is not None:
+                    instruction = self.prompt_state.render(language=selected.code)
                 updates_sent = True
                 await self.worker.queue_frames(
                     [
@@ -292,12 +299,16 @@ class RuntimeLanguageController(BaseObserver):
                 ):
                     raise RuntimeError("A service did not apply its language settings")
                 if self.config["arcade"]["tools_enabled"]:
-                    self.context.set_tools(arcade_tools(selected.code))
+                    requests = getattr(self.bridge, "language_requests", None)
+                    self.context.set_tools(arcade_tools(
+                        selected.code, language_requests=bool(requests and requests.supported)))
                 self.llm.response_language = selected.code
                 if self.bridge is not None:
                     self.bridge.language = selected.code
                 self.current = selected
                 self.config["session_language"] = selected
+                if self.prompt_state is not None:
+                    self.prompt_state.set_language(selected.code)
                 result = {
                     "ok": True,
                     "status": "applied",

@@ -55,6 +55,11 @@ profile after the current turn finishes, without reconnecting. Set
 Unity; a client can override the default with `request_data.language` in its
 existing WebRTC offer. See [language setup and tests](docs/LANGUAGE_ROUTING.md).
 
+On a compatible Unity client, explicit spoken English/French requests update the
+existing cabinet setting and reuse runtime switching. Observed launcher/game
+snapshots supply current context for subsequent replies. See the
+[implementation and validation report](docs/PLAYER_CONTEXT_IMPROVEMENT/IMPLEMENTATION_REPORT.md).
+
 WebRTC launch uses the shared profile. Its terminal shows INFO-level `USER:`
 transcripts and `AGENT:` responses with timestamps and session IDs;
 interrupted responses are marked. See [conversation logging](docs/SETUP.md#conversation-logs-for-seawolf)
@@ -70,6 +75,8 @@ See [Docker deployment](docs/DOCKER.md) for runtime config mounts, WebRTC networ
 GPU/CPU options, and automatic GitLab registry publishing on pushes to main.
 
 ## Documentation
+
+- [Player context improvement plan](docs/PLAYER_CONTEXT_IMPROVEMENT/README.md) — implementation steps for spoken language requests and dynamic launcher/game context across PixelPilot and Unity.
 
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.

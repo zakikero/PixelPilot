@@ -11,12 +11,18 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 from openai import AsyncOpenAI, BadRequestError
+from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import InputAudioRawFrame, LLMTextFrame, VADUserStoppedSpeakingFrame
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
+from pipecat.services.ollama.llm import OLLamaLLMService
+from pipecat.utils.types import NOT_GIVEN
 
+from pixelpilot.arcade_tools import arcade_tools
+from pixelpilot.player_context import PlayerContext
 from pixelpilot.prompts import system_instruction, turn_language_instruction
 from pixelpilot.services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
+from pixelpilot.session_prompt import SessionPromptState
 from pixelpilot.settings import load_config
 
 
@@ -207,6 +213,52 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
             max_retries=1,
             http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         )
+
+    async def test_capability_change_during_plain_reply_does_not_restore_stale_tools(self):
+        supported = False
+        self.llm.tools_provider = lambda: arcade_tools("en", language_requests=supported)
+        self.llm._tool_gate = lambda context: False
+        context = LLMContext([{"role": "user", "content": "Hello"}], tools=arcade_tools("en"))
+
+        async def generate(llm, current):
+            nonlocal supported
+            self.assertIs(current.tools, NOT_GIVEN)
+            supported = True
+
+        with patch.object(OLLamaLLMService, "_process_context", generate):
+            await self.llm._process_context(context)
+        tools = context.tools
+        assert isinstance(tools, ToolsSchema)
+        self.assertIn("changer_langue", [tool.name for tool in tools.standard_tools])
+
+    async def test_current_game_and_language_replace_only_managed_outgoing_instruction(self):
+        requests = []
+
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, content=sse() + b"data: [DONE]\n\n")
+
+        await self.use_transport(handler)
+        state = SessionPromptState(load_config()["ollama"]["system_instruction"], "fr")
+        self.llm.prompt_state = state
+        self.llm.settings.apply_update(self.llm.Settings(system_instruction=state.render()))
+        context = LLMContext([
+            {"role": "system", "content": "Separate context instruction"},
+            {"role": "user", "content": "Comment je joue ?"},
+        ])
+        original = json.loads(json.dumps(context.get_messages()))
+        for game in ("sea_wolf_escape", "sea_wolf_classic", None):
+            state.set_context(PlayerContext(location="in_game", game_id=game) if game else
+                              PlayerContext(location="launcher", launcher_view="game_selection"))
+            state.set_language("en")
+            stream = await self.llm.get_chat_completions(context)
+            await stream.close()
+            messages = requests[-1]["messages"]
+            self.assertEqual(messages[0]["content"], state.render())
+            self.assertEqual(messages[1], original[0])
+            self.assertEqual(sum("CURRENT PLAYER CONTEXT" in str(m) for m in messages), 1)
+            self.assertIn("English (en)", messages[0]["content"])
+            self.assertEqual(context.get_messages(), original)
 
     async def test_each_language_switch_refreshes_the_actual_request_without_changing_history(self):
         requests = []

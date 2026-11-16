@@ -1,43 +1,20 @@
-# Unity context: runtime voice language integration
+# Unity runtime voice language integration
 
-Use this document as implementation context in the SeaWolf Unity repository.
-The agent-side implementation is in PixelPilot; Unity has not been modified.
+Both PixelPilot and Unity implement startup and runtime language synchronization.
+This document is the existing setting-to-agent wire contract. The paired
+`feat/player-context-improvement` branches also implement spoken setting actions
+and dynamic player context; read the [implementation report](PLAYER_CONTEXT_IMPROVEMENT/IMPLEMENTATION_REPORT.md)
+for the new capability, acceptance/completion, game-state and verification paths.
 
-This handoff was checked against the backend implementation on 2026-11-10. It
-is intended to work without the preceding chat history. Paths beginning with
-`bot/` or `docs/` are relative to the PixelPilot repository, not the Unity
-repository. The next chat should have both repositories available and read
-their applicable `AGENTS.md` instructions before editing.
+The baseline language protocol was checked on 2026-11-10 and the paired feature
+was implemented on 2026-11-13. Paths beginning with `bot/` or `docs/` belong to
+PixelPilot. Unity entrypoints are ArcadeSettings, PipecatVoiceClient,
+PipecatLanguageSync, PipecatVoiceCommands and the persistent voice bootstrap.
+Keep one canonical saved language and one existing synchronizer per peer.
 
-**Start here in the next chat**
+**Integration behavior to preserve**
 
-Use this prompt, replacing the repository locations if necessary:
-
-> Read `PixelPilot/docs/UNITY_RUNTIME_LANGUAGE.md` and inspect the supplied
-> PixelPilot and SeaWolf Unity repositories. Implement the Unity side of the
-> existing agent language protocol. Find the game's canonical persisted language
-> setting and change event, the WebRTC offer serializer, the ordered `chat`
-> channel send/receive code, `bot-ready` handling, and the microphone/push-to-talk
-> gate. Send `request_data.language` at connection startup and correlated RTVI
-> `set-language` messages when the game setting changes. Handle `get-language`,
-> success/error `server-response` messages, pending input suppression, rapid
-> changes, retries, and reconnections as specified here. Preserve the existing
-> connection-mode UI, endpoint selection, audio playback, pings, cabinet commands,
-> and right-grip push-to-talk. Implement and test against the existing backend;
-> report separately what was verified with mocks, real STT/TTS, a real Ollama
-> model, and an actual headset. The preceding chat is not required context.
-
-**Find the Unity integration points before choosing files**
-
-Unity source has not been inspected as part of this handoff, so exact Unity
-class names, file paths, localization package, callback threads, and language
-event names must be discovered in the supplied project. Do not invent a
-parallel client or assume a particular localization package is installed.
-Earlier integration notes refer to `feature/seawolf-pipecat-webrtc`; inspect
-the provided branches and working trees rather than switching/resetting them
-automatically.
-
-| Find in Unity | Required change |
+| Integration point | Behavior to preserve |
 | --- | --- |
 | Existing language settings owner, persistence, and change notification | Derive `en`/`fr` from its stable enum/locale identifier and subscribe to the authoritative change event. Reuse its persistence; do not introduce an independent voice-language setting. |
 | WebRTC offer DTO/JSON builder | Add `request_data: {"language": code}` while preserving existing SDP, peer-ID and restart fields. |
@@ -60,8 +37,10 @@ and its spelling hint, the LLM's output-language instruction, Kokoro voice and
 synthesis language, tool descriptions, and fixed spoken confirmations together.
 Conversation history and loaded models remain in place.
 
-The application setting is authoritative. Spoken requests to switch language do
-not change it. Supported wire values are exactly `en` and `fr`; map Unity's enum
+The application setting remains authoritative. On a negotiated client, explicit
+spoken requests invoke changer_langue and the Unity set_language action, which
+changes that same setting. Preference acceptance is separate from the completed
+agent-profile acknowledgement; see the implementation report. Supported wire values are exactly `en` and `fr`; map Unity's enum
 or locale to these strings. For example, map English regional locales to `en`
 and French regional locales to `fr`. Do not send `English`, `French`, `en-US`,
 `fr-CA`, integer enum values, or null as the language flag.
@@ -496,7 +475,7 @@ acceptance remain unverified. Synthetic French input also misrecognized the
 English game title; do not mistake that recognition limitation for a packet
 routing failure. Detailed evidence is in `docs/LANGUAGE_ROUTING.md`.
 
-**Unity tests to add**
+**Unity regression and device checks**
 
 Use the Unity project's existing testing framework and a fake chat sender for
 deterministic tests; no extra Unity package is required by the wire protocol.

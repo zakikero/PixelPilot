@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "contexts": [
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 0,
+      "location": "unknown",
+      "launcher_view": null,
+      "game_id": null,
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 1,
+      "location": "launcher",
+      "launcher_view": "hub",
+      "game_id": null,
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 2,
+      "location": "transitioning",
+      "launcher_view": null,
+      "game_id": null,
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 3,
+      "location": "in_game",
+      "launcher_view": null,
+      "game_id": "sea_wolf_classic",
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 4,
+      "location": "in_game",
+      "launcher_view": null,
+      "game_id": "sea_wolf_reborn",
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 5,
+      "location": "in_game",
+      "launcher_view": null,
+      "game_id": "sea_wolf_escape",
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 6,
+      "location": "in_game",
+      "launcher_view": null,
+      "game_id": "sea_wolf_hunt",
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    }
+  ],
+  "invalid_contexts": [
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": true,
+      "location": "unknown",
+      "launcher_view": null,
+      "game_id": null,
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 11,
+      "location": "in_game",
+      "launcher_view": null,
+      "game_id": "invented",
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    },
+    {
+      "version": 1,
+      "context_epoch": "fixture-epoch",
+      "revision": 12,
+      "location": "launcher",
+      "launcher_view": null,
+      "game_id": null,
+      "target_game_id": null,
+      "previous_game_id": null,
+      "cause_command_id": null
+    }
+  ],
+  "language_command": {
+    "label": "rtvi-ai",
+    "type": "server-message",
+    "data": {
+      "t": "seawolf-command",
+      "id": "voice-language-001",
+      "action": "set_language",
+      "language": "en",
+      "context_epoch": "fixture-epoch",
+      "sequence": 1
+    }
+  },
+  "setting_result": {
+    "label": "rtvi-ai",
+    "type": "client-message",
+    "id": "setting-result-001",
+    "data": {
+      "t": "seawolf-command-result",
+      "d": {
+        "id": "voice-language-001",
+        "ok": true,
+        "status": "setting-accepted",
+        "language": "en",
+        "settings_revision": 7,
+        "message": ""
+      }
+    }
+  },
+  "voice_result": {
+    "label": "rtvi-ai",
+    "type": "client-message",
+    "id": "voice-result-001",
+    "data": {
+      "t": "voice-language-result",
+      "d": {
+        "command_id": "voice-language-001",
+        "context_epoch": "fixture-epoch",
+        "settings_revision": 7,
+        "language": "en",
+        "status": "applied",
+        "runtime_request_id": "runtime-007"
+      }
+    }
+  }
+}

@@ -365,3 +365,48 @@ class RuntimeLanguageTests(unittest.IsolatedAsyncioTestCase):
         for _ in range(40):
             await self.send(request("fr"))
         self.assertEqual(len(self.controller._completed), 32)
+
+    async def test_voice_tool_settles_before_real_pipeline_switch_and_preserves_new_game(self):
+        from pixelpilot.language_requests import LanguageRequests
+        from pixelpilot.player_context import (
+            CAPABILITIES,
+            LANGUAGE_CAPABILITY,
+            PlayerContext,
+            PlayerContextController,
+        )
+        from pixelpilot.session_prompt import SessionPromptState
+
+        state = SessionPromptState(self.config["ollama"]["system_instruction"], "fr")
+        self.controller.prompt_state = state
+        context_controller = PlayerContextController(state, language_enabled=True)
+        context_controller.apply(CAPABILITIES, "caps", {"version": 1, "supported": [LANGUAGE_CAPABILITY]})
+        runtime_request = request("en", request_id="voice-runtime")
+
+        async def accept(*args, **kwargs):
+            await self.send(runtime_request)
+            return {"ok": True, "status": "setting-accepted", "language": "en", "settings_revision": 2}
+
+        requests = LanguageRequests(context_controller=context_controller, runtime=self.controller,
+                                    bridge=SimpleNamespace(send_command=AsyncMock(side_effect=accept)), timeout=3)
+        self.addAsyncCleanup(requests.close)
+        self.llm.has_pending_work = True
+        _, spoken, operation = await asyncio.wait_for(requests.request("en"), 0.5)
+        assert operation is not None
+        self.assertIsNone(spoken)
+        self.assertFalse(any(msg_id == runtime_request.msg_id for msg_id, _ in self.responses))
+        state.set_context(PlayerContext(location="in_game", game_id="sea_wolf_hunt"))
+        requests.settle(operation)
+        self.llm.has_pending_work = False
+        self.assertTrue((await self.response(runtime_request))["ok"])
+        self.assertEqual(state.snapshot.language, "en")
+        self.assertEqual(state.context.game_id, "sea_wolf_hunt")
+        self.llm.push_frame = AsyncMock(wraps=self.llm.push_frame)
+        await requests.handle_message(self.worker.rtvi, SimpleNamespace(
+            msg_id="voice-final", type="voice-language-result", data={
+                "command_id": operation.command_id, "context_epoch": context_controller.epoch,
+                "settings_revision": 2, "language": "en", "status": "applied",
+                "runtime_request_id": runtime_request.msg_id,
+            }))
+        assert requests._task is not None
+        await asyncio.wait_for(requests._task, 1)
+        self.llm.push_frame.assert_awaited_once()

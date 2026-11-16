@@ -47,7 +47,9 @@ from .conversation_logging import attach_conversation_logging
 from .cuda_libraries import preload_cuda_libraries
 from .follow_up_filter import FollowUpQuestionFilter
 from .language_control import LanguageInputGate, RuntimeLanguageController
+from .language_requests import LanguageRequests
 from .localization import configure_session, say, session_language
+from .player_context import PlayerContextController
 from .prompts import system_instruction
 from .pronunciation import respell_for_tts
 from .services import (
@@ -56,6 +58,7 @@ from .services import (
     check_ollama,
     warm_ollama,
 )
+from .session_prompt import SessionPromptState
 
 
 class SessionPipeline(Pipeline):
@@ -69,6 +72,9 @@ class SessionPipeline(Pipeline):
     def __init__(self, *args, language_controller=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.language_controller: RuntimeLanguageController | None = language_controller
+        self.context_controller: PlayerContextController | None = None
+        self.language_requests: LanguageRequests | None = None
+        self.prompt_state: SessionPromptState | None = None
         self._cleanup_task: asyncio.Task[None] | None = None
 
     async def cleanup(self):
@@ -83,6 +89,10 @@ class SessionPipeline(Pipeline):
             raise
 
     async def _cleanup_session(self):
+        if self.language_requests is not None:
+            await self.language_requests.close()
+        if self.context_controller is not None:
+            self.context_controller.close()
         if self.language_controller is not None:
             await self.language_controller.close()
         await super().cleanup()
@@ -118,6 +128,7 @@ async def create_pipeline(transport: BaseTransport, config: dict[str, Any]) -> S
 
 async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> SessionPipeline:
     language = session_language(config)
+    prompt_state = SessionPromptState(config["ollama"]["system_instruction"], language.code)
     whisper = config["whisper"]
     ollama = config["ollama"]
     kokoro = config["kokoro"]
@@ -173,6 +184,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         history=config["history"],
         tool_gate=offer_tools,
         response_language=language.code,
+        prompt_state=prompt_state,
         action_rescue=rescue_action,
         action_fallback=lambda: say(session_language(config).code, "not_understood"),
         claims_action=claims_action,
@@ -251,6 +263,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         context=context,
         user_aggregator=user_aggregator,
         output=output,
+        prompt_state=prompt_state,
     )
     pipeline = SessionPipeline(
         [
@@ -269,6 +282,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
         language_controller=language_controller,
     )
     # The worker now owns cleanup of the assembled processors and analyzers.
+    pipeline.prompt_state = prompt_state
     cleanup.pop_all()
     return pipeline
 
@@ -395,6 +409,25 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
             bridge.attach(worker.rtvi)
         if language_controller is not None:
             language_controller.attach(worker, bridge)
+            if pipeline.prompt_state is not None:
+                extensions = config["player_context"]
+                pipeline.context_controller = PlayerContextController(
+                    pipeline.prompt_state, enabled=extensions["enabled"],
+                    language_enabled=bool(bridge and extensions["voice_language_requests"]),
+                    language_timeout=extensions["language_request_timeout_secs"],
+                )
+                pipeline.context_controller.attach(worker.rtvi)
+                if bridge is not None:
+                    pipeline.language_requests = LanguageRequests(
+                        context_controller=pipeline.context_controller, runtime=language_controller,
+                        bridge=bridge, timeout=extensions["language_request_timeout_secs"],
+                    )
+                    bridge.language_requests = pipeline.language_requests
+                    language_controller.llm.tools_provider = lambda: arcade_tools(
+                        language_controller.current.code,
+                        language_requests=bool(bridge.language_requests and bridge.language_requests.supported),
+                    )
+                    worker.rtvi.add_event_handler("on_client_message", pipeline.language_requests.handle_message)
         runner = WorkerRunner(
             handle_sigint=runner_args.handle_sigint,
             handle_sigterm=runner_args.handle_sigterm,

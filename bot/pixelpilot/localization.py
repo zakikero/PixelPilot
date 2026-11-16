@@ -64,6 +64,11 @@ def session_language(config: dict[str, Any]) -> SessionLanguage:
 
 MESSAGES = {
     "en": {
+        "language_choice": "Please choose English or French.",
+        "language_unavailable": "This connection cannot change the cabinet language. Please use Settings.",
+        "language_busy": "A language change is already pending.",
+        "language_applied": "I now speak English.",
+        "language_failed": "The language setting was accepted, but speech could not be synchronized.",
         "not_understood": "Sorry, I didn't understand.",
         "which_game": "Which one: Classic, Reborn, Escape or Hunt?",
         "game_not_understood": "Sorry, I didn't understand which game. Choose Classic, Reborn, Escape or Hunt.",
@@ -85,6 +90,11 @@ MESSAGES = {
         "volume_changed": "The volume has been updated.",
     },
     "fr": {
+        "language_choice": "Choisis le français ou l'anglais.",
+        "language_unavailable": "Cette connexion ne peut pas changer la langue de la borne. Utilise les paramètres.",
+        "language_busy": "Un changement de langue est déjà en cours.",
+        "language_applied": "Je parle maintenant français.",
+        "language_failed": "La langue a été acceptée, mais la voix n'a pas pu être synchronisée.",
         "not_understood": "Désolé, je n'ai pas compris.",
         "which_game": "Lequel : Classic, Reborn, Escape ou Hunt ?",
         "game_not_understood": "Désolé, je n'ai pas compris quel jeu. Tu as le choix entre Classic, Reborn, Escape et Hunt.",
