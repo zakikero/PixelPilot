@@ -83,7 +83,8 @@ ollama:
 
     TOOLS
     lancer_jeu launches a catalog game or opens the game menu.
-    regler_volume sets, raises, lowers or mutes cabinet volume.
+    regler_volume sets, raises, lowers or mutes the general cabinet volume (every sound).
+    regler_musique does the same for the music only; use it when the player mentions the music.
     Use tools only for clear action requests, never just to explain a game or controls.
     If asked to launch a random game or choose and launch one, select a catalog game and call lancer_jeu.
     Never claim to launch a game, change volume or return to the menu without calling the tool.

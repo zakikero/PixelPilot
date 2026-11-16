@@ -16,6 +16,7 @@ from pixelpilot.arcade_tools import (
     arcade_tools,
     launch_game,
     offer_tools,
+    set_music_volume,
     set_volume,
     wants_action,
 )
@@ -40,6 +41,12 @@ class IntentTests(unittest.TestCase):
             "Turn the volume down.",
             "Return to the menu.",
             "How do I lower the volume? Lower it, please.",
+            "Baisse la musique.",
+            "La musique est trop forte.",
+            "Réduis le son.",
+            "Arrête la musique.",
+            "Turn the music down.",
+            "Stop the music.",
         ):
             self.assertTrue(wants_action(text), text)
 
@@ -199,6 +206,50 @@ class ToolHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.rtvi.sent[-1]["mode"], "mute")
         self.assertNotIn("level", self.rtvi.sent[-1])
 
+    async def test_music_tool_sends_its_own_action(self):
+        await call(set_music_volume, self.bridge, action="baisser", niveau=10)
+        self.assertEqual(self.rtvi.sent[-1]["action"], "set_music_volume")
+        self.assertEqual(self.rtvi.sent[-1]["mode"], "down")
+        self.assertEqual(self.rtvi.sent[-1]["level"], 10)
+        await call(set_music_volume, self.bridge, action="couper", niveau=30)
+        self.assertEqual(self.rtvi.sent[-1]["mode"], "mute")
+        self.assertNotIn("level", self.rtvi.sent[-1])
+        await call(set_volume, self.bridge, action="monter")
+        self.assertEqual(self.rtvi.sent[-1]["action"], "set_volume")
+
+    async def test_music_validation_matches_the_general_volume(self):
+        self.assertFalse((await call(set_music_volume, self.bridge, action="regler"))["ok"])
+        self.assertFalse((await call(set_music_volume, self.bridge, action="exploser"))["ok"])
+        self.assertEqual(self.rtvi.sent, [])
+
+    async def test_music_confirmations_use_the_reported_state(self):
+        SPOKEN.clear()
+        self.rtvi.message = "Musique réglée à 40 %."
+        await call(set_music_volume, self.bridge, action="regler", niveau=40)
+        self.rtvi.message = "Musique coupée (volume à 0 %)."
+        await call(set_music_volume, self.bridge, action="couper")
+        self.rtvi.message = "Son coupé (volume à 0 %)."
+        await call(set_volume, self.bridge, action="couper")
+        self.rtvi.message = "fait"
+        await call(set_music_volume, self.bridge, action="monter")
+        self.assertEqual(
+            SPOKEN,
+            [
+                "D'accord. Musique réglée à 40 pour cent.",
+                "D'accord. La musique est coupée.",
+                "D'accord. Le son est coupé.",
+                "Le volume de la musique a été modifié.",
+            ],
+        )
+
+    async def test_cabinet_without_music_volume_reports_a_failure(self):
+        SPOKEN.clear()
+        self.rtvi.ok = False
+        self.rtvi.message = "Action inconnue : set_music_volume"
+        result = await call(set_music_volume, self.bridge, action="baisser")
+        self.assertFalse(result["ok"])
+        self.assertEqual(SPOKEN, ["Désolé, ça n'a pas marché."])
+
     async def test_missing_bridge_fails_without_raising(self):
         result = await call(launch_game, None, jeu="sea_wolf_classic")
         self.assertFalse(result["ok"])
@@ -234,9 +285,12 @@ class ToolHandlerTests(unittest.IsolatedAsyncioTestCase):
 class SchemaTests(unittest.TestCase):
     def test_tools_carry_their_handlers(self):
         tools = {tool.name: tool for tool in arcade_tools().standard_tools}
-        self.assertEqual(set(tools), {"lancer_jeu", "regler_volume"})
+        self.assertEqual(set(tools), {"lancer_jeu", "regler_volume", "regler_musique"})
         self.assertIs(tools["lancer_jeu"].handler, launch_game)
         self.assertIs(tools["regler_volume"].handler, set_volume)
+        self.assertIs(tools["regler_musique"].handler, set_music_volume)
+        self.assertEqual(tools["regler_musique"].properties, tools["regler_volume"].properties)
+        self.assertIn("musique", tools["regler_musique"].description)
 
     def test_tools_are_opt_in_for_local_audio(self):
         self.assertTrue(load_config()["arcade"]["tools_enabled"])
@@ -307,6 +361,15 @@ class EnglishToolTests(unittest.IsolatedAsyncioTestCase):
         self.rtvi.message = "Volume réglé à 35 %."
         await call(set_volume, self.bridge, action="regler", niveau=40)
         self.assertEqual(SPOKEN, ["The volume is set to 35 percent."])
+
+    async def test_music_confirmations_are_english(self):
+        self.rtvi.message = "Musique réglée à 30 %."
+        await call(set_music_volume, self.bridge, action="regler", niveau=30)
+        self.rtvi.message = "Texte arbitraire de la borne."
+        await call(set_music_volume, self.bridge, action="baisser")
+        self.assertEqual(
+            SPOKEN, ["The music volume is set to 30 percent.", "The music volume has been updated."]
+        )
 
 
 if __name__ == "__main__":

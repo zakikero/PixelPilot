@@ -88,6 +88,9 @@ MESSAGES = {
         "volume": "The volume is set to {level} percent.",
         "muted": "The sound is muted.",
         "volume_changed": "The volume has been updated.",
+        "music_volume": "The music volume is set to {level} percent.",
+        "music_muted": "The music is muted.",
+        "music_volume_changed": "The music volume has been updated.",
     },
     "fr": {
         "language_choice": "Choisis le français ou l'anglais.",
@@ -114,6 +117,9 @@ MESSAGES = {
         "volume": "Volume réglé à {level} pour cent.",
         "muted": "Le son est coupé.",
         "volume_changed": "Le volume a été modifié.",
+        "music_volume": "Musique réglée à {level} pour cent.",
+        "music_muted": "La musique est coupée.",
+        "music_volume_changed": "Le volume de la musique a été modifié.",
     },
 }
 

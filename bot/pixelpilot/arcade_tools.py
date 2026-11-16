@@ -111,14 +111,20 @@ ENGLISH_CHEERS = {
     ],
 }
 VOLUME_MODES = {"regler": "set", "monter": "up", "baisser": "down", "couper": "mute"}
+# Volume tool -> Unity action: the general cabinet volume (every sound) or the music alone.
+VOLUME_TOOLS = {"regler_volume": "set_volume", "regler_musique": "set_music_volume"}
 
 # A request for an action names one; questions about a game or its controls do not.
 _ACTION = re.compile(
     r"\b(lance[rsz]?|lan[cç]ons|d[ée]marre[rsz]?|ouvre[rsz]?|ouvrir|jou(?:e|er|es|ez|ons)|"
     r"mets|mettre|monte[rsz]?|baisse[rsz]?|coupe[rsz]?|augmente[rsz]?|diminue[rsz]?|remets|"
-    r"retour(?:ne[rsz]?)?|reviens|revenir|quitte[rsz]?|volume|menu|plus fort|moins fort|"
-    r"trop fort|launch|start|play|open|mute|unmute|louder|quieter|turn (?:up|down|off|on)|"
-    r"turn (?:the )?(?:volume|sound)|set|raise|lower|"
+    r"retour(?:ne[rsz]?)?|reviens|revenir|quitte[rsz]?|volume|menu|(?:plus|moins|trop) fort(?:e|s|es)?|"
+    r"(?:trop|moins) bruyante?s?|r[ée]dui(?:s|re|t|sez)|remonte[rsz]?|arr[eê]te[rsz]? (?:la |le )?(?:musique|son)|"
+    # Whisper hears "monte" as "montre": only next to the music, the sound or a level
+    r"montre[rsz]?(?:-la|-le)? (?:la musique|le son|le volume|[aà] \d+)|"
+    r"n'?entend(?:s|ons)? (?:pas|plus|rien)|trop (?:faible|bas)|"
+    r"launch|start|play|open|mute|unmute|louder|quieter|softer|turn (?:up|down|off|on)|"
+    r"turn (?:the )?(?:volume|sound|music)|stop (?:the )?music|set|raise|lower|reduce|"
     r"increase|decrease|return|back|quit|exit)\b",
     re.IGNORECASE,
 )
@@ -166,13 +172,28 @@ _LAUNCH = re.compile(
 _MENU = re.compile(
     r"\bmenu\b|\bretour(?:ne[rsz]?)?\b|\breviens\b|\brevenir\b|\bquitte[rsz]?\b|\bgo back\b"
 )
-_SOUND = re.compile(r"\b(?:volume|son|sons|fort|bruit|sound|loud(?:er)?|quiet(?:er)?|mute)\b")
-_MUTE = re.compile(r"\b(?:coupe[rsz]?|mute|silence|eteins)\b")
-_UP = re.compile(
-    r"\b(?:monte[rsz]?|augmente[rsz]?|plus fort|hausse[rsz]?|louder|turn (?:it )?up)\b"
+_SOUND = re.compile(
+    r"\b(?:volume|son|sons|fort(?:e|s|es)?|bruit|bruyante?s?|audio|sound|loud(?:er)?|"
+    r"quiet(?:er)?|mute)\b"
 )
+# The music alone ("baisse la musique"); every other sound word means the general volume.
+_MUSIC = re.compile(r"\b(?:musiques?|music|soundtrack|bande[- ]son|melodies?)\b")
+# Names the general volume next to the music: two settings in one request are not guessed.
+_GENERAL = re.compile(r"\b(?:general|globale?|overall|master|tous les sons|tout le son)\b")
+_MUTE = re.compile(r"\b(?:coupe[rsz]?|mute|silence|eteins)\b")
+# Mutes only next to a sound word ("arrête la musique", not "arrête de parler").
+_STOP = re.compile(r"\b(?:arrete[rsz]?|stoppe[rsz]?|stop)\b")
+_TURN = r"turn (?:it |the (?:volume|sound|music) )?"
+_UP = re.compile(
+    r"\b(?:monte[rsz]?|montre[rsz]?|remonte[rsz]?|augmente[rsz]?|plus fort(?:e|s|es)?|hausse[rsz]?|"
+    r"n'?entend(?:s|ons)? (?:pas|plus|rien)|trop (?:faible|bas)|"
+    rf"louder|raise|increase|{_TURN}up)\b"
+)
+# "à 30 %" / "to 30" sets the level, even after "monte" or "baisse"; "de 10" changes it by 10 points.
+_TO_LEVEL = re.compile(r"(?:\ba|\bto|^)\s*(\d{1,3})\s*(?:%|pour ?cents?|percent)?(?!\d)")
 _DOWN = re.compile(
-    r"\b(?:baisse[rsz]?|diminue[rsz]?|moins fort|trop fort|quieter|turn (?:it )?down)\b"
+    r"\b(?:baisse[rsz]?|diminue[rsz]?|redui(?:s|re|t|sez)|(?:moins|trop) fort(?:e|s|es)?|"
+    rf"trop bruyante?s?|moins bruyante?s?|quieter|softer|lower|decrease|reduce|{_TURN}down)\b"
 )
 _NUMBER = re.compile(r"\b(\d{1,3})\s*(?:%|pour ?cents?|percent)?")
 _CORRECTION = re.compile(r"\bj'?ai dit\b|\bje voulais\b|\bplutot\b|\bi said\b|\binstead\b")
@@ -187,9 +208,14 @@ _CLAIMED_ACTION = re.compile(
     r"\bje (?:te |vous )?(?:lance|relance|demarre|ouvre|mets|remets|monte|baisse|coupe|regle|"
     r"retourne|reviens|ramene|emmene)\b|"
     r"\bje vais (?:te |vous )?(?:lancer|relancer|demarrer|ouvrir|mettre|remettre|monter|baisser|"
-    r"couper|regler|retourner|revenir|ramener|emmener)\b|"
+    r"couper|regler|retourner|revenir|ramener|emmener|ajuster|augmenter|diminuer|remonter|"
+    r"changer|passer)\b|"
     r"\blancement\b|\bc'?est parti\b|\bvolume (?:est )?(?:regle|monte|baisse|a \d)|"
-    r"\bson (?:est )?coupe\b|\bi(?:'ll| will|'m| am) (?:launch|start|open|turn|mute|set)"
+    r"\bson (?:est )?coupe\b|\bmusique (?:est )?(?:coupee|baissee|montee|reglee)\b|"
+    # A bare confirmation the model wrote instead of calling a tool ("Regler la musique à 30%.")
+    r"^\W*regler (?:la musique|le son|le volume)\b|"
+    r"\b(?:musique|volume) est (?:desormais|maintenant) a \d|"
+    r"\bi(?:'ll| will|'m| am) (?:launch|start|open|turn|mute|set|lower|raise)"
 )
 
 
@@ -204,7 +230,7 @@ def claims_action(text: str) -> bool:
 class ArcadeCommand:
     """A request resolved without the LLM: a tool and its arguments, or a clarification."""
 
-    tool: str  # "lancer_jeu", "regler_volume" or "preciser"
+    tool: str  # "lancer_jeu", "regler_volume", "regler_musique", "changer_langue" or "preciser"
     arguments: dict[str, Any]
     # The parser picked the game itself ("au hasard"): never overrides the model's pick.
     picked: bool = False
@@ -228,22 +254,17 @@ def resolve_command(text: str) -> ArcadeCommand | None:
         return None
     plain = _plain(text)
     games = [game for game, alias in _GAME_ALIASES.items() if alias.search(plain)]
-    sound = bool(_SOUND.search(plain)) or bool(_MUTE.search(plain))
+    music = bool(_MUSIC.search(plain))
+    sound = _mentions_sound(plain) or bool(_MUTE.search(plain))
 
     if sound and not games:
-        level_match = _NUMBER.search(plain)
-        level = int(level_match.group(1)) if level_match else None
-        if _MUTE.search(plain):
-            return ArcadeCommand("regler_volume", {"action": "couper"})
-        if _UP.search(plain) or _DOWN.search(plain):
-            action = "monter" if _UP.search(plain) else "baisser"
-            arguments: dict[str, Any] = {"action": action}
-            if level is not None:
-                arguments["niveau"] = level
-            return ArcadeCommand("regler_volume", arguments)
-        if level is not None:
-            return ArcadeCommand("regler_volume", {"action": "regler", "niveau": level})
-        return None
+        if music and _GENERAL.search(plain):
+            return None  # The music and the general volume: never guessed.
+        tool = "regler_musique" if music else "regler_volume"
+        if _MUTE.search(plain) or (_STOP.search(plain) and _mentions_sound(plain)):
+            return ArcadeCommand(tool, {"action": "couper"})
+        arguments = _volume_arguments(plain)
+        return ArcadeCommand(tool, arguments) if arguments is not None else None
 
     if sound or len(games) > 1:
         return None
@@ -259,6 +280,31 @@ def resolve_command(text: str) -> ArcadeCommand | None:
     if not games and _LAUNCH.search(plain) and sea_wolf and not _misheard_name(plain, sea_wolf):
         return ArcadeCommand("preciser", {})
     return None
+
+
+def _volume_arguments(plain: str) -> dict[str, Any] | None:
+    """Volume tool arguments for a level or a direction; None when the request names neither.
+
+    "à 30 %" sets the level, even after "monte" or "baisse"; "monte de 10" raises it by 10.
+    """
+    target = _TO_LEVEL.search(plain)
+    if target is not None:
+        return {"action": "regler", "niveau": int(target.group(1))}
+    level_match = _NUMBER.search(plain)
+    level = int(level_match.group(1)) if level_match else None
+    if _UP.search(plain) or _DOWN.search(plain):
+        arguments: dict[str, Any] = {"action": "monter" if _UP.search(plain) else "baisser"}
+        if level is not None:
+            arguments["niveau"] = level
+        return arguments
+    if level is not None:
+        return {"action": "regler", "niveau": level}
+    return None
+
+
+def _mentions_sound(plain: str) -> bool:
+    """Names the volume, a sound or the music."""
+    return bool(_SOUND.search(plain)) or bool(_MUSIC.search(plain))
 
 
 def _misheard_name(plain: str, sea_wolf: re.Match) -> bool:
@@ -329,6 +375,38 @@ def last_launched_game(context: Any) -> str | None:
     return None
 
 
+# Spoken confirmations of each volume tool, as found in the agent's previous reply.
+_VOLUME_REPLIES = {
+    "regler_musique": ("musique réglée", "musique est coupée", "volume de la musique", "the music"),
+    "regler_volume": ("volume réglé", "son est coupé", "le volume a été", "the volume", "the sound"),
+}
+
+
+def last_volume_tool(context: Any) -> str | None:
+    """The volume tool used to answer the previous request, if any."""
+    for message in reversed(_previous_exchange(context)):
+        for call in message.get("tool_calls") or []:
+            function = call.get("function", {}) if isinstance(call, dict) else {}
+            if function.get("name") in VOLUME_TOOLS:
+                return function["name"]
+        text = _text(message.get("content")).casefold()
+        for tool, replies in _VOLUME_REPLIES.items():
+            if any(reply in text for reply in replies):
+                return tool
+    return None
+
+
+def _volume_follow_up(context: Any, plain: str) -> ArcadeCommand | None:
+    """"À 30 % !" or "monte à 100" right after a volume change adjusts the same setting."""
+    if len(plain.split()) > 6 or _mentions_sound(plain):
+        return None
+    if not (_TO_LEVEL.search(plain) or _UP.search(plain) or _DOWN.search(plain) or "%" in plain):
+        return None
+    tool = last_volume_tool(context)
+    arguments = _volume_arguments(plain) if tool else None
+    return ArcadeCommand(tool, arguments) if arguments is not None else None
+
+
 def asked_which_game(context: Any) -> bool:
     """True when the agent's answer to the previous request asked which game."""
     return any(
@@ -370,6 +448,10 @@ def player_command(context: Any, *, guard: bool = True) -> ArcadeCommand | None:
     if command is None and len(games) == 1 and asked_which_game(context):
         # "Reborn", answering "Lequel : Classic, Reborn, Escape ou Hunt ?"
         return ArcadeCommand("lancer_jeu", {"jeu": games[0]})
+    if command is None and not games:
+        follow_up = _volume_follow_up(context, plain)
+        if follow_up is not None:
+            return follow_up
     # Short requests only: "j'ai dit un autre et tu n'as rien répondu" is a complaint.
     if command is None and not games and _ANOTHER.search(plain) and len(plain.split()) <= 6:
         launched = last_launched_game(context)
@@ -378,7 +460,7 @@ def player_command(context: Any, *, guard: bool = True) -> ArcadeCommand | None:
             return ArcadeCommand("lancer_jeu", {"jeu": random.choice(others)})
     if command is not None or not wants_action(text):
         return command
-    if not _LAUNCH.search(plain) or _SOUND.search(plain) or _MENU.search(plain):
+    if not _LAUNCH.search(plain) or _mentions_sound(plain) or _MENU.search(plain):
         return None
     if games:
         return None  # Several games: the model's choice is checked elsewhere.
@@ -410,7 +492,7 @@ def offer_tools(context: Any) -> bool:
     if wants_action(text):
         return True
     command = player_command(context, guard=False)
-    return command is not None and command.tool in {"lancer_jeu", "changer_langue"}
+    return command is not None and command.tool in {"lancer_jeu", "changer_langue", *VOLUME_TOOLS}
 
 
 class ArcadeBridge:
@@ -504,8 +586,28 @@ def _legacy_outcome(message: str, language: LanguageCode) -> str | None:
     )
     if volume is not None and 0 <= int(volume[1]) <= 100:
         return say(language, "volume", level=int(volume[1]))
-    if message.casefold() in {"le son est coupé.", "son coupé.", "the sound is muted."}:
+    music = re.fullmatch(
+        r"(?:(?:le )?volume de la )?musique réglée? à (\d{1,3})\s*(?:%|pour cent)\.?|"
+        r"(?:the )?music (?:volume )?(?:is )?set to (\d{1,3})\s*(?:%|percent)\.?",
+        message,
+        re.IGNORECASE,
+    )
+    if music is not None and 0 <= int(music[1] or music[2]) <= 100:
+        return say(language, "music_volume", level=int(music[1] or music[2]))
+    if message.casefold() in {
+        "le son est coupé.",
+        "son coupé.",
+        "son coupé (volume à 0 %).",
+        "the sound is muted.",
+    }:
         return say(language, "muted")
+    if message.casefold() in {
+        "la musique est coupée.",
+        "musique coupée.",
+        "musique coupée (volume à 0 %).",
+        "the music is muted.",
+    }:
+        return say(language, "music_muted")
     return None
 
 
@@ -563,10 +665,19 @@ def _level(value: Any) -> int | None:
 
 
 async def perform_volume(
-    bridge: "ArcadeBridge | None", action: Any, niveau: Any, *, language: LanguageCode = "fr"
+    bridge: "ArcadeBridge | None",
+    action: Any,
+    niveau: Any,
+    *,
+    language: LanguageCode = "fr",
+    music: bool = False,
 ) -> tuple[dict[str, Any], str]:
-    """Execute a volume change and localize its result using the active language."""
+    """Execute a volume change and localize its result using the active language.
+
+    ``music`` changes the music volume alone; otherwise the general cabinet volume.
+    """
     language = bridge.language if bridge else language
+    tool = "regler_musique" if music else "regler_volume"
     mode = VOLUME_MODES.get(str(action))
     level = _level(niveau)
     if bridge is None:
@@ -579,12 +690,12 @@ async def perform_volume(
         arguments: dict[str, Any] = {"mode": mode}
         if level is not None and mode != "mute":
             arguments["level"] = level
-        result = await bridge.send("set_volume", **arguments)
+        result = await bridge.send(VOLUME_TOOLS[tool], **arguments)
     outcome = _legacy_outcome(str(result.get("message", "")), language)
     if language == "fr" and outcome:
         success = f"D'accord. {outcome}"
     else:
-        success = outcome or say(language, "volume_changed")
+        success = outcome or say(language, "music_volume_changed" if music else "volume_changed")
     return result, _spoken(result, success, language)
 
 
@@ -657,18 +768,44 @@ async def launch_game(params: FunctionCallParams) -> None:
     await _finish(params, result, spoken)
 
 
-async def set_volume(params: FunctionCallParams) -> None:
-    """Tool handler: set, raise, lower or mute the cabinet volume."""
+async def _adjust_volume(params: FunctionCallParams, tool: str) -> None:
+    """Shared by both volume tools; the player's words pick the setting.
+
+    "Baisse la musique" changes the music even if the model chose the general
+    volume, and "baisse le son" the general volume even if it chose the music.
+    """
     context = getattr(params, "context", None)
     requested = player_command(context, guard=False) if context is not None else None
     if requested is not None and requested.tool == "changer_langue":
         await change_language(params)
         return
-    arguments = _checked_arguments(params, "regler_volume")
+    if requested is not None and requested.tool in VOLUME_TOOLS and requested.tool != tool:
+        logger.warning(
+            "Model chose {} but the player asked for {}: {!r}",
+            tool,
+            requested.tool,
+            last_player_request(context),
+        )
+        tool = requested.tool
+    arguments = _checked_arguments(params, tool)
     result, spoken = await perform_volume(
-        _bridge(params), arguments.get("action"), arguments.get("niveau"), language=_language(params)
+        _bridge(params),
+        arguments.get("action"),
+        arguments.get("niveau"),
+        language=_language(params),
+        music=tool == "regler_musique",
     )
     await _finish(params, result, spoken)
+
+
+async def set_volume(params: FunctionCallParams) -> None:
+    """Tool handler: set, raise, lower or mute the general cabinet volume."""
+    await _adjust_volume(params, "regler_volume")
+
+
+async def set_music_volume(params: FunctionCallParams) -> None:
+    """Tool handler: set, raise, lower or mute the music only."""
+    await _adjust_volume(params, "regler_musique")
 
 
 async def change_language(params: FunctionCallParams) -> None:
@@ -725,7 +862,11 @@ async def rescue_action(llm: Any, context: Any) -> bool:
         _, spoken = await perform_launch(bridge, command.arguments["jeu"], language=language)
     else:
         _, spoken = await perform_volume(
-            bridge, command.arguments["action"], command.arguments.get("niveau"), language=language
+            bridge,
+            command.arguments["action"],
+            command.arguments.get("niveau"),
+            language=language,
+            music=command.tool == "regler_musique",
         )
     logger.info("Rescued arcade request {!r} -> {} {}", text, command.tool, command.arguments)
     await llm.push_frame(TTSSpeakFrame(spoken))
@@ -776,36 +917,57 @@ def arcade_tools(language: LanguageCode = "fr", *, language_requests: bool = Fal
             FunctionSchema(
                 name="regler_volume",
                 description=(
-                    "Change the cabinet volume only when requested: set, raise, lower or mute it."
+                    "Change the general cabinet volume (every sound) only when requested: set, "
+                    "raise, lower or mute the volume or the sound. Not for the music alone."
                     if language == "en"
-                    else "Change le volume général de la borne. À utiliser seulement quand le joueur "
-                    "demande de monter, baisser, couper ou régler le son."
+                    else "Change le volume général de la borne (tous les sons). À utiliser seulement "
+                    "quand le joueur demande de monter, baisser, couper ou régler le son ou le "
+                    "volume (« moins fort », « c'est trop fort »). Pas pour la musique seule."
                 ),
-                properties={
-                    "action": {
-                        "type": "string",
-                        "enum": list(VOLUME_MODES),
-                        "description": (
-                            "regler = set volume to niveau; monter / baisser = raise / lower by "
-                            "niveau points (20 if omitted); couper = mute."
-                            if language == "en"
-                            else "regler = mettre le volume à « niveau » ; monter / baisser = changer "
-                            "de « niveau » points (20 si absent) ; couper = volume à 0."
-                        ),
-                    },
-                    "niveau": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 100,
-                        "description": (
-                            "Volume percentage. Required for regler."
-                            if language == "en"
-                            else "Pourcentage de volume. Obligatoire pour regler."
-                        ),
-                    },
-                },
+                properties=_volume_properties(language),
                 required=["action"],
                 handler=set_volume,
             ),
+            FunctionSchema(
+                name="regler_musique",
+                description=(
+                    "Change only the music volume when the player asks about the music: set, "
+                    "raise, lower or mute it. Sound effects and the agent's voice are unchanged."
+                    if language == "en"
+                    else "Change seulement le volume de la musique, quand le joueur parle de la "
+                    "musique : la monter, la baisser, la couper ou la régler. Les effets sonores et "
+                    "la voix ne changent pas."
+                ),
+                properties=_volume_properties(language),
+                required=["action"],
+                handler=set_music_volume,
+            ),
         ]
     )
+
+
+def _volume_properties(language: LanguageCode) -> dict[str, Any]:
+    """Arguments shared by the general and the music volume tools."""
+    return {
+        "action": {
+            "type": "string",
+            "enum": list(VOLUME_MODES),
+            "description": (
+                "regler = set volume to niveau; monter / baisser = raise / lower by "
+                "niveau points (20 if omitted); couper = mute."
+                if language == "en"
+                else "regler = mettre le volume à « niveau » ; monter / baisser = changer "
+                "de « niveau » points (20 si absent) ; couper = volume à 0."
+            ),
+        },
+        "niveau": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": (
+                "Volume percentage. Required for regler."
+                if language == "en"
+                else "Pourcentage de volume. Obligatoire pour regler."
+            ),
+        },
+    }
