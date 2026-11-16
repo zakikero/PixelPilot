@@ -18,6 +18,18 @@ HAS_LOCAL_AUDIO = importlib.util.find_spec("pyaudio") is not None
 
 
 class TransportSelectionTests(unittest.TestCase):
+    def test_language_flag_sets_server_default_and_is_not_forwarded(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(sys, "argv", ["bot.py", "--language", "en"]),
+            patch(
+                "pipecat.runner.run.main",
+                side_effect=lambda: self.assertNotIn("--language", sys.argv),
+            ),
+        ):
+            bot.main()
+            self.assertEqual(os.environ["PIXELPILOT_LANGUAGE"], "en")
+
     def test_script_exports_webrtc_handler_for_runner_discovery(self):
         import bot as entrypoint
 
@@ -121,7 +133,8 @@ class TransportSelectionTests(unittest.TestCase):
         assert await_args is not None
         actual_transport, runner_args, actual_config = await_args.args
         self.assertIs(actual_transport, transport)
-        self.assertIs(actual_config, config)
+        self.assertEqual(actual_config["session_language"].code, "fr")
+        self.assertNotIn("session_language", config)
         self.assertTrue(runner_args.handle_sigint)
         self.assertTrue(runner_args.handle_sigterm)
         params = local_transport.call_args.args[0]
@@ -149,6 +162,38 @@ class TransportSelectionTests(unittest.TestCase):
 
 
 class WebRTCLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_language_closes_peer_before_filter_or_model_startup(self):
+        connection = SimpleNamespace(disconnect=AsyncMock())
+        for body in ({"language": None}, {"language": "de"}, "en"):
+            args = SmallWebRTCRunnerArguments(webrtc_connection=connection, body=body)
+            with (
+                patch("pixelpilot.audio_filters.build_input_filter") as audio_filter,
+                patch.object(bot, "run_bot", new_callable=AsyncMock) as pipeline,
+                self.assertRaises(ValueError),
+            ):
+                await bot.bot(args)
+            audio_filter.assert_not_called()
+            pipeline.assert_not_awaited()
+        self.assertEqual(connection.disconnect.await_count, 3)
+
+    async def test_sequential_client_languages_reach_pipeline_without_leaking(self):
+        with (
+            patch("pipecat.transports.smallwebrtc.transport.SmallWebRTCTransport"),
+            patch.object(bot, "configure_logging"),
+            patch.object(bot, "run_bot", new_callable=AsyncMock) as pipeline,
+        ):
+            for code in ("en", "fr", "en"):
+                connection = SimpleNamespace(disconnect=AsyncMock())
+                await bot.bot(
+                    SmallWebRTCRunnerArguments(
+                        webrtc_connection=connection, body={"language": code}
+                    )
+                )
+                called = pipeline.await_args
+                assert called is not None
+                self.assertEqual(called.args[2]["session_language"].code, code)
+                connection.disconnect.assert_awaited_once()
+
     async def test_cleanup_failure_does_not_replace_the_original_model_error(self):
         connection = SimpleNamespace(disconnect=AsyncMock(side_effect=OSError("peer close")))
         args = SmallWebRTCRunnerArguments(webrtc_connection=connection)

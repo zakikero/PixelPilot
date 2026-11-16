@@ -1,7 +1,6 @@
 """Validate settings before opening devices or loading inference models."""
 
 import os
-import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -61,18 +60,10 @@ class WhisperSettings(SettingsModel):
         "bfloat16",
         "float32",
     ]
-    language: Nonblank | None
     hotwords: Nonblank | None = None
-    initial_prompt: Nonblank | None = None
     max_segment_secs: Annotated[Positive, Field(le=120)] = 30.0
     max_pending_segments: Annotated[int, Field(ge=1, le=10)] = 2
-
-    @field_validator("language")
-    @classmethod
-    def language_code(cls, value: str | None):
-        if value is not None and not re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", value):
-            raise ValueError("use a language code such as en or en-US, or YAML null for detection")
-        return value
+    transcription_wait_secs: Annotated[Positive, Field(le=120)] = 30.0
 
     @model_validator(mode="after")
     def compatible_compute(self):
@@ -110,9 +101,49 @@ class OllamaSettings(SettingsModel):
 
 
 class KokoroSettings(SettingsModel):
-    voice: Nonblank
-    language: Nonblank
     speed: Annotated[float, Field(ge=0.5, le=2.0, allow_inf_nan=False)]
+    audio_context_timeout_secs: Annotated[Positive, Field(le=120)] = 30.0
+
+
+class LanguageProfileSettings(SettingsModel):
+    tts_voice: Nonblank
+    tts_language: Nonblank
+    stt_initial_prompt: Nonblank | None = None
+
+
+class LanguageProfiles(SettingsModel):
+    en: LanguageProfileSettings = Field(
+        default_factory=lambda: LanguageProfileSettings(
+            tts_voice="af_heart",
+            tts_language="en-US",
+            stt_initial_prompt="Sea Wolf games: Classic, Reborn, Escape and Hunt.",
+        )
+    )
+    fr: LanguageProfileSettings = Field(
+        default_factory=lambda: LanguageProfileSettings(
+            tts_voice="ff_siwis",
+            tts_language="fr-FR",
+            stt_initial_prompt="Les jeux Sea Wolf : Classic, Reborn, Escape et Hunt.",
+        )
+    )
+
+    @model_validator(mode="after")
+    def matching_languages(self):
+        for code, profile in (("en", self.en), ("fr", self.fr)):
+            if (
+                profile.tts_language
+                not in {
+                    "en": {"en", "en-US", "en-GB"},
+                    "fr": {"fr", "fr-FR", "fr-CA", "fr-BE", "fr-CH"},
+                }[code]
+            ):
+                raise ValueError(f"language.profiles.{code}.tts_language must match {code}")
+        return self
+
+
+class LanguageSettings(SettingsModel):
+    default: Literal["en", "fr"] = "fr"
+    profiles: LanguageProfiles = Field(default_factory=LanguageProfiles)
 
 
 class WakeSettings(SettingsModel):
@@ -141,9 +172,14 @@ class TurnSettings(SettingsModel):
 class HistorySettings(SettingsModel):
     max_messages: Annotated[int, Field(ge=2, le=200)] = 24
     max_characters: Annotated[int, Field(ge=1024, le=1000000)] = 24000
+    # Player turns kept, each with its replies and tool calls. None = no limit.
+    max_user_turns: Annotated[int, Field(ge=1, le=100)] | None = None
+    # Forget the conversation after this long without a player turn. None = never.
+    idle_reset_secs: Positive | None = None
 
 
 class RuntimeSettings(SettingsModel):
+    language_change_timeout_secs: Annotated[Positive, Field(le=300)] = 120.0
     # Local cabinets stay available indefinitely. Browser sessions release idle models.
     webrtc_idle_timeout_secs: Positive | None = 300.0
     heartbeat_timeout_secs: Annotated[Positive, Field(ge=5)] = 90.0
@@ -158,6 +194,7 @@ class ArcadeToolSettings(SettingsModel):
 
 
 class BotSettings(SettingsModel):
+    language: LanguageSettings = Field(default_factory=LanguageSettings)
     audio: AudioSettings = Field(default_factory=AudioSettings)
     vad: VADSettings = Field(default_factory=VADSettings)
     whisper: WhisperSettings
@@ -169,6 +206,29 @@ class BotSettings(SettingsModel):
     history: HistorySettings = Field(default_factory=HistorySettings)
     runtime: RuntimeSettings = Field(default_factory=RuntimeSettings)
     arcade: ArcadeToolSettings = Field(default_factory=ArcadeToolSettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_language_fields(cls, values):
+        if isinstance(values, dict):
+            moved = {
+                "whisper": {"language", "initial_prompt"},
+                "kokoro": {"voice", "language"},
+            }
+            legacy = [
+                f"{section}.{key}"
+                for section, keys in moved.items()
+                if isinstance(values.get(section), dict)
+                for key in keys
+                if key in values[section]
+            ]
+            if legacy:
+                raise ValueError(
+                    f"Move {', '.join(sorted(legacy))} to language.default and "
+                    "language.profiles.en/fr (tts_voice, tts_language, stt_initial_prompt); "
+                    "Whisper language is selected by the en/fr profile"
+                )
+        return values
 
     @model_validator(mode="after")
     def watchdog_covers_generation(self):

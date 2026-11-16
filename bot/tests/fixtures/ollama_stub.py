@@ -6,7 +6,6 @@ This server does not run a language model. Never use it as a production backend.
 """
 
 import json
-import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -19,20 +18,42 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        user_text = " ".join(
-            message["content"] for message in request["messages"] if message["role"] == "user"
+        if self.path == "/api/generate":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"done": true}')
+            return
+        user_text = next(
+            (
+                message["content"]
+                for message in reversed(request["messages"])
+                if message["role"] == "user"
+            ),
+            "",
         )
+        instructions = " ".join(
+            message.get("content", "") or ""
+            for message in request["messages"]
+            if message["role"] in {"system", "developer"}
+        )
+        french = "SESSION RESPONSE LANGUAGE: French (fr)." in instructions
+        # Check that the question made it through STT without making a routing
+        # fixture depend on perfect recognition of an English title in French.
+        question_words = ("comment", "tire") if french else ("aim", "fire")
+        print(json.dumps({"recognized_question": user_text, "french": french}), flush=True)
         if (
             self.path != "/v1/chat/completions"
             or request["model"] != "fixture"
-            or request["max_tokens"] != 160
-            or "pacman" not in re.sub(r"\W", "", user_text.lower())
+            or not all(word in user_text.lower() for word in question_words)
         ):
-            self.send_error(
-                400, "Replay must include the complete Pac-Man question and token limit"
-            )
+            self.send_error(400, "Replay must include the Sea Wolf Hunt question and fixture model")
             return
-        print(json.dumps({"recognized_question": user_text}), flush=True)
+        reply = (
+            "Dans Sea Wolf Hunt, tu vises avec les manettes. Tire au harpon avec la gâchette droite."
+            if french
+            else "In Sea Wolf Hunt, aim with the controllers. Fire the harpoon with the right trigger."
+        )
         chunk = {
             "id": "fixture",
             "object": "chat.completion.chunk",
@@ -41,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             "choices": [
                 {
                     "index": 0,
-                    "delta": {"content": "Ready, player one. Watch the ghosts!"},
+                    "delta": {"content": reply},
                     "finish_reason": None,
                 }
             ],

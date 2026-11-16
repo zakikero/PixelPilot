@@ -29,10 +29,31 @@ class ConfigTests(unittest.TestCase):
             path.write_text(yaml.safe_dump(config), encoding="utf-8")
             return bot.load_config(path)
 
-    def test_whisper_automatic_language_is_none(self):
-        self.config["whisper"]["language"] = None
+    def test_language_profiles_provide_matching_recognition_and_synthesis(self):
         config = self.load(self.config)
-        self.assertIsNone(config["whisper"]["language"])
+        self.assertEqual(config["language"]["default"], "fr")
+        self.assertEqual(config["language"]["profiles"]["en"]["tts_voice"], "af_heart")
+        self.assertEqual(config["language"]["profiles"]["fr"]["tts_language"], "fr-FR")
+
+    def test_legacy_language_fields_have_migration_instructions(self):
+        for section, field, value in (
+            ("whisper", "language", None),
+            ("whisper", "initial_prompt", "game names"),
+            ("kokoro", "voice", "af_heart"),
+            ("kokoro", "language", "en-US"),
+        ):
+            config = copy.deepcopy(self.config)
+            config[section][field] = value
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, rf"{section}\.{field}.*language.default"),
+            ):
+                self.load(config)
+
+    def test_invalid_or_crossed_language_profiles_are_rejected(self):
+        self.config["language"]["profiles"]["en"]["tts_language"] = "fr-FR"
+        with self.assertRaisesRegex(ValueError, "language.profiles.en.tts_language"):
+            self.load(self.config)
 
     def test_invalid_fields_fail_before_startup(self):
         cases = [
@@ -43,11 +64,13 @@ class ConfigTests(unittest.TestCase):
             ("wake", "timeout", 0),
             ("whisper", "device", "gpu"),
             ("whisper", "model", ""),
-            ("whisper", "language", "None"),
+            ("whisper", "transcription_wait_secs", 0),
+            ("language", "default", "de"),
             ("ollama", "max_tokens", True),
             ("ollama", "turn_timeout_secs", float("inf")),
             ("ollama", "host", "http://localhost:11434"),
             ("kokoro", "speed", 3.0),
+            ("kokoro", "audio_context_timeout_secs", 0),
             ("audio", "input_device_index", -1),
             ("audio", "input_filter", "unknown"),
             ("audio", "isolation_threads", 0),
@@ -57,6 +80,7 @@ class ConfigTests(unittest.TestCase):
             ("vad", "start_secs", 0.0),
             ("vad", "stop_secs", float("nan")),
             ("runtime", "heartbeat_timeout_secs", 1.0),
+            ("runtime", "language_change_timeout_secs", 0),
         ]
         for section, field, value in cases:
             with self.subTest(field=f"{section}.{field}", value=value):
@@ -127,7 +151,10 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(
             (whisper["model"], whisper["device"], whisper["compute_type"]), ("base", "cpu", "int8")
         )
-        self.assertEqual(whisper["language"], self.config["whisper"]["language"])
+        self.assertNotIn("language", whisper)
+        self.assertEqual(
+            self.load(self.config)["language"]["profiles"], self.config["language"]["profiles"]
+        )
 
     def test_invalid_root_is_rejected_with_the_file_path(self):
         with tempfile.TemporaryDirectory() as directory:

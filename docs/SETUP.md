@@ -63,10 +63,15 @@ types, finite numeric limits, wake phrases, and CPU/compute compatibility.
 `OLLAMA_BASE_URL` overrides `ollama.host`; `LOG_LEVEL` overrides the log level.
 Process environment variables take precedence over `bot/.env`.
 
-The default environment uses Whisper, Kokoro's French `ff_siwis` voice with
-`language: fr-FR`, and the local Ollama `llama3.2:3b` model. `ff_siwis` is the
-only French voice in [Kokoro's official voice list](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md#french).
-The English `af_heart` / `en-US` alternative is commented out in `config.yaml`.
+The default environment uses French Whisper recognition, Kokoro's `ff_siwis`
+voice with `fr-FR`, and the local Ollama `llama3.2:3b` model. English selects
+Whisper `en` and Kokoro `af_heart` / `en-US`. Both profiles are configured under
+`language.profiles`; `language.default` is `fr`. Test with `--language en` or
+`--language fr`, including local audio. An explicit WebRTC client flag overrides
+the server default. See [language routing](LANGUAGE_ROUTING.md) for the contract,
+configuration migration, and speech/WebRTC tests that do not require Unity.
+For language changes during an existing connection, see the
+[Unity runtime language integration guide](UNITY_RUNTIME_LANGUAGE.md).
 
 The standard profile keeps Whisper `large-v3-turbo`. To use the smaller
 multilingual `base` recognizer on CPU INT8:

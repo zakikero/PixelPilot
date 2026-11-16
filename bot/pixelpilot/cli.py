@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from dotenv import load_dotenv
 from loguru import logger
 
+from .localization import configure_session, resolve_language
 from .session_guard import SessionBusyError, session_slot
 from .settings import BOT_DIR, load_config
 
@@ -96,7 +97,7 @@ async def bot(runner_args: RunnerArguments) -> None:
 
     try:
         with session_slot():
-            config = load_config()
+            config = configure_session(load_config(), runner_args.body)
             configure_logging(config)
             audio_filter = build_input_filter(config["audio"], "webrtc")
             transport = SmallWebRTCTransport(
@@ -137,7 +138,7 @@ async def run_local_bot() -> None:
     except ImportError as error:
         raise RuntimeError("Local audio requires: uv sync --extra local") from error
 
-    config = load_config()
+    config = configure_session(load_config())
     configure_logging(config)
     audio_filter = build_input_filter(config["audio"], "local")
     with _quiet_audio_probe():
@@ -187,6 +188,9 @@ def main() -> None:
     parser.add_argument("--config", type=Path, help="YAML configuration (default: config.yaml)")
     parser.add_argument("--profile", choices=["standard", "compact"], help="Inference profile")
     parser.add_argument(
+        "--language", choices=["en", "fr"], help="Default session language (client flag wins)"
+    )
+    parser.add_argument(
         "--check", action="store_true", help="Validate configuration and Ollama model availability"
     )
     args, runner_options = parser.parse_known_args()
@@ -195,8 +199,11 @@ def main() -> None:
     os.environ["PIXELPILOT_CONFIG"] = str(selected_config.resolve())
     if args.profile is not None:
         os.environ["PIXELPILOT_PROFILE"] = args.profile
+    if args.language is not None:
+        os.environ["PIXELPILOT_LANGUAGE"] = args.language
 
     config = load_config()
+    selected_language = resolve_language(config)
     configure_logging(config)
     if args.check:
         if runner_options:
@@ -204,7 +211,11 @@ def main() -> None:
         from .services import check_ollama
 
         asyncio.run(check_ollama(config["ollama"]))
-        logger.info("Configuration is valid; the configured Ollama model is available")
+        logger.info(
+            "Configuration is valid; Ollama model is available; default language={} voice={}",
+            selected_language.code,
+            selected_language.tts_voice,
+        )
         return
 
     if args.transport == "local":

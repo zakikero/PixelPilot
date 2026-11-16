@@ -15,6 +15,7 @@ from pipecat.frames.frames import InputAudioRawFrame, LLMTextFrame, VADUserStopp
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection
 
+from pixelpilot.prompts import system_instruction, turn_language_instruction
 from pixelpilot.services import BoundedOllamaLLMService, ThreadedWhisperSTTService, check_ollama
 from pixelpilot.settings import load_config
 
@@ -59,12 +60,15 @@ class WhisperTests(unittest.IsolatedAsyncioTestCase):
         while not pending.done():
             await asyncio.sleep(0.005)
             ticks += 1
+            if not pending.done():
+                self.assertTrue(self.stt.has_pending_work)
         frames = await pending
         self.assertGreater(ticks, 3)
         self.assertTrue(all(identity != main_thread for identity in thread_ids))
         self.assertEqual(len(set(thread_ids)), 1)
         self.assertEqual([frame.text for frame in frames], ["hello "])
         self.stt.stop_processing_metrics.assert_awaited_once()
+        self.assertFalse(self.stt.has_pending_work)
 
     async def test_inference_failure_closes_its_metrics(self):
         self.stt._model = SimpleNamespace(
@@ -73,6 +77,7 @@ class WhisperTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "inference failed"):
             _ = [frame async for frame in self.stt.run_stt(bytes(1600))]
         self.stt.stop_processing_metrics.assert_awaited_once()
+        self.assertFalse(self.stt.has_pending_work)
 
     async def test_queued_question_is_not_separated_from_its_wake_phrase(self):
         texts = iter(["Hey Sea Wolf,", "tell me a game tip."])
@@ -202,6 +207,100 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
             max_retries=1,
             http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         )
+
+    async def test_each_language_switch_refreshes_the_actual_request_without_changing_history(self):
+        requests = []
+
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200, content=sse() + b"data: [DONE]\n\n")
+
+        await self.use_transport(handler)
+        context = LLMContext(
+            [
+                {"role": "user", "content": "Comment je joue à Sea Wolf Hunt ?"},
+                {"role": "assistant", "content": "Vise avec les manettes et tire avec les gâchettes."},
+                {"role": "user", "content": "Et les torpilles ?"},
+            ]
+        )
+        original = json.loads(json.dumps(context.get_messages()))
+        knowledge = load_config()["ollama"]["system_instruction"]
+        for language in ("fr", "en", "fr", "en"):
+            self.llm.settings.apply_update(
+                self.llm.Settings(system_instruction=system_instruction(knowledge, language))
+            )
+            self.llm.response_language = language
+            stream = await self.llm.get_chat_completions(context)
+            await stream.close()
+            messages = requests[-1]["messages"]
+            self.assertEqual(messages[0]["content"], system_instruction(knowledge, language))
+            self.assertEqual(
+                messages[-1]["content"],
+                original[-1]["content"] + "\n\n" + turn_language_instruction(language),
+            )
+            self.assertEqual(
+                sum("[Application instruction:" in str(message["content"]) for message in messages),
+                1,
+            )
+            self.assertEqual(context.get_messages(), original)
+        self.assertEqual(len(requests), 4)
+
+    async def test_language_reminder_preserves_tool_exchange_and_results(self):
+        context = LLMContext(
+            [
+                {"role": "user", "content": "Lance Sea Wolf Hunt."},
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "command-1",
+                            "type": "function",
+                            "function": {
+                                "name": "lancer_jeu",
+                                "arguments": '{"jeu":"sea_wolf_hunt"}',
+                            },
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "command-1", "content": "Le jeu est lancé."},
+            ]
+        )
+        original = json.loads(json.dumps(context.get_messages()))
+        params = self.llm.get_llm_adapter().get_llm_invocation_params(
+            context, system_instruction=None, convert_developer_to_user=True
+        )
+        request = self.llm.build_chat_completion_params(params)
+        self.assertTrue(request["messages"][0]["content"].endswith(turn_language_instruction("fr")))
+        self.assertEqual(request["messages"][1:], original[1:])
+        self.assertEqual(context.get_messages(), original)
+
+    async def test_language_reminder_preserves_multimodal_content(self):
+        content = [
+            {"type": "text", "text": "How do I play this game?"},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,fixture"}},
+        ]
+        request = self.llm.build_chat_completion_params(
+            {"messages": [{"role": "user", "content": content}]}
+        )
+        self.assertEqual(request["messages"][0]["content"][:-1], content)
+        self.assertEqual(
+            request["messages"][0]["content"][-1],
+            {"type": "text", "text": turn_language_instruction("fr")},
+        )
+        self.assertEqual(len(content), 2)
+
+    async def test_language_reminder_covers_a_greeting_without_a_user_turn(self):
+        context = LLMContext()
+        params = self.llm.get_llm_adapter().get_llm_invocation_params(
+            context, system_instruction=None, convert_developer_to_user=True
+        )
+        request = self.llm.build_chat_completion_params(params)
+        self.assertEqual(
+            request["messages"],
+            [{"role": "user", "content": turn_language_instruction("fr")}],
+        )
+        self.assertEqual(context.get_messages(), [])
 
     async def test_client_has_bounded_timeouts_and_one_retry(self):
         self.assertEqual(self.llm._client.max_retries, 1)

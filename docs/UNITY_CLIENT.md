@@ -153,6 +153,20 @@ repository does not apply administrator-level networking changes.
 
 ## Native protocol contract
 
+The agent accepts an optional `request_data.language` value of `en` or `fr` in
+the initial `POST /api/offer` body. It selects recognition, response language,
+Kokoro voice, and spoken tool confirmations before model startup. Omitting it
+uses the server default (French unless overridden). An invalid supplied value
+ends the session before model allocation. During the connection, an RTVI
+`set-language` client message can update the whole agent after the current turn
+finishes, without reconnecting. `get-language` reports active and pending state.
+
+This is an agent-side capability; the Unity client has not been modified to
+send the flag or runtime message. Use the
+[Unity runtime language integration guide](UNITY_RUNTIME_LANGUAGE.md) as context
+for that work; it defines the exact correlated `server-response` contract.
+See also [language routing and Unity-free verification](LANGUAGE_ROUTING.md).
+
 The inspected pinned environment is Pipecat `1.12.0`, RTVI protocol `2.1.0`.
 Recheck installed sources after changing dependencies.
 

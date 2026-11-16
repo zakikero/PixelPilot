@@ -34,6 +34,7 @@ From `bot/`:
 ```bash
 uv run bot.py             # WebRTC (default)
 uv run bot.py --profile compact  # Smaller multilingual Whisper, CPU INT8
+uv run bot.py --language en     # English default; explicit client language wins
 uv run --extra local bot.py -t local # Host microphone and speakers
 ```
 
@@ -45,6 +46,14 @@ closed without loading another set of models.
 
 For local audio, run `uv run --extra local audio_devices.py` and set the matching device
 indexes in `bot/config.yaml`. Stop the bot before switching transports.
+
+Sessions support French (`fr`, `ff_siwis`) and English (`en`, `af_heart`). The
+language selects recognition, response instructions, voice, and tool messages
+together. French is the default. Runtime `set-language` messages apply a new
+profile after the current turn finishes, without reconnecting. Set
+`--language en`, `PIXELPILOT_LANGUAGE=en`, or `language.default` to test without
+Unity; a client can override the default with `request_data.language` in its
+existing WebRTC offer. See [language setup and tests](docs/LANGUAGE_ROUTING.md).
 
 WebRTC launch uses the shared profile. Its terminal shows INFO-level `USER:`
 transcripts and `AGENT:` responses with timestamps and session IDs;
@@ -65,6 +74,8 @@ GPU/CPU options, and automatic GitLab registry publishing on pushes to main.
 - [Speech in noisy rooms](docs/NOISY_SPEECH.md) — far-field microphones, background voices, optional voice isolation, and measured limits.
 - [Optimization report](docs/OPTIMIZATION_REPORT.md) — implemented changes, evidence, tradeoffs, and remaining limits.
 - [Setup](docs/SETUP.md) — installation, hardware, transport integration, and verification.
+- [Language routing](docs/LANGUAGE_ROUTING.md) — English/French flags, configuration migration, and tests without Unity.
+- [Unity runtime language integration](docs/UNITY_RUNTIME_LANGUAGE.md) — message and acknowledgement formats, input handling, retries, and Unity acceptance checks.
 - [Docker launcher plan](docs/DOCKER_LAUNCHER_PLAN.md) — planned host checks, Ollama preparation, and tmux startup workflow.
 - [SeaWolf Unity client](docs/UNITY_CLIENT.md) — launcher address switching, Unity actions, Quest/WSL setup, and validation limits.
 - [Performance](docs/PERFORMANCE.md) — latency measurements and optimization ideas.
