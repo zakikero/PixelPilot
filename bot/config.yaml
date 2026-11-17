@@ -122,7 +122,7 @@ history:
   max_user_turns: 4
   idle_reset_secs: 120.0
   max_messages: 20 # Turns with tool calls take 4 messages; max_user_turns is the real limit.
-  max_characters: 4500 # Serialized chat characters, excluding the system prompt (~3100 of the 4096-token Ollama context).
+  max_characters: 4500 # Serialized chat history. Check the loaded model window with ollama ps.
 
 runtime:
   language_change_timeout_secs: 120.0 # Includes finishing an existing turn before switching.

@@ -4,7 +4,6 @@ from dataclasses import dataclass, replace
 
 from .localization import LanguageCode
 from .player_context import PlayerContext
-from .prompts import system_instruction
 
 GAME_TITLES = {
     "sea_wolf_classic": "Sea Wolf Classic", "sea_wolf_reborn": "Sea Wolf Reborn",
@@ -17,6 +16,21 @@ class PromptSnapshot:
     language: LanguageCode
     context: PlayerContext
     revision: int | None = None
+
+    def player_context_note(self) -> str:
+        context = self.context
+        if context.location == "in_game":
+            assert context.game_id is not None
+            title = GAME_TITLES[context.game_id]
+            current = f"The user is currently in {title} ({context.game_id})."
+        elif context.location == "launcher":
+            current = f"The user is in the launcher ({context.launcher_view}). No game is active."
+        elif context.location == "transitioning":
+            target = GAME_TITLES.get(context.target_game_id or "", "another location")
+            current = f"The user is transitioning to {target}. Entry is pending."
+        else:
+            current = "The user's current location/game is unknown."
+        return f"CURRENT PLAYER CONTEXT\n{current}"
 
 
 class SessionPromptState:
@@ -34,25 +48,3 @@ class SessionPromptState:
     def set_language(self, language: LanguageCode):
         # Merge onto the latest state: a game update may have arrived during drain.
         self.snapshot = replace(self.snapshot, language=language)
-
-    def render(self, snapshot: PromptSnapshot | None = None, *, language=None) -> str:
-        snapshot = snapshot or self.snapshot
-        context = snapshot.context
-        if context.location == "in_game":
-            assert context.game_id is not None
-            title = GAME_TITLES[context.game_id]
-            current = (f"The user is currently in {title} ({context.game_id}). "
-                       "Active-round phase is unknown. Use this game's supplied facts and "
-                       "controls for questions that do not name a game.")
-        elif context.location == "launcher":
-            current = f"The user is in the launcher ({context.launcher_view}). No game is active."
-        elif context.location == "transitioning":
-            target = GAME_TITLES.get(context.target_game_id or "", "another location")
-            current = f"The user is transitioning to {target}; entry is not yet confirmed."
-        else:
-            current = "The user's current location/game is unknown. Ask which game when needed."
-        block = ("CURRENT PLAYER CONTEXT\n" + current +
-                 " An explicitly named different game overrides this default for that question. "
-                 "Earlier conversation may describe an old game. No score, enemy, screen "
-                 "or active-round observation is available.")
-        return system_instruction(self.knowledge, language or snapshot.language) + "\n\n" + block

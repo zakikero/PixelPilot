@@ -69,6 +69,29 @@ for examples and the opt-out setting. Restart the bot after updating the branch.
 transports. [bot/pixelpilot/voice_pipeline.py](bot/pixelpilot/voice_pipeline.py) builds and runs the
 shared conversation pipeline.
 
+## Ollama context and conversation history
+
+Each request starts with the applied language's system instructions and all four game
+guides. Recent conversation follows. Pixel Pilot adds the language reminder and the
+latest Unity location to the outgoing copy of the player's question. For example,
+after entering Hunt, “How do I aim?” travels with the current game ID
+`sea_wolf_hunt`. The saved transcript contains just the player's words. This order
+lets Ollama reuse a matching prompt prefix across scene changes. Trimming history
+or changing the applied language can shorten that prefix.
+
+| Setting in `bot/config.yaml` | Default | What it controls |
+| --- | --- | --- |
+| `history.max_user_turns` | 4 | Player turns retained, including the current turn |
+| `history.max_messages` | 20 | Messages retained across those turns, including tool calls and results |
+| `history.max_characters` | 4500 | Size of the serialized chat history before adding the managed system prompt and per-turn note |
+| `history.idle_reset_secs` | 120 | Idle interval after which generation keeps only the latest turn |
+| `ollama.max_tokens` | 256 | Maximum generated reply length in tokens |
+
+Pixel Pilot drops older complete turns to fit the history limits. Ollama controls the
+model's overall context window. Run `ollama ps` on the serving PC while the model is
+loaded to check its allocated `CONTEXT`. Allow room for the fixed instructions,
+chat history, tool schemas, per-turn note and generated reply when tuning history.
+
 ## Docker
 
 See [Docker deployment](docs/DOCKER.md) for runtime config mounts, WebRTC networking,

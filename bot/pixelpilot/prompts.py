@@ -89,4 +89,11 @@ def turn_language_instruction(language: LanguageCode) -> str:
 
 
 def system_instruction(knowledge: str, language: LanguageCode) -> str:
-    return f"{STYLE[language].strip()}\n\nREFERENCE FACTS\n{knowledge.strip()}"
+    return (
+        f"{STYLE[language].strip()}\n\n"
+        "Use the app's current player context on the latest question to choose the default game. "
+        "An explicitly named game takes precedence. If the game is unclear, ask which one. "
+        "Earlier turns may describe a previous game. Only the reported location is observed. "
+        "Scores, enemies, screen contents and active-round phase are unknown.\n\n"
+        f"REFERENCE FACTS\n{knowledge.strip()}"
+    )
