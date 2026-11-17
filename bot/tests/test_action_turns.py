@@ -25,6 +25,7 @@ from pixelpilot.arcade_tools import (
     player_command,
     rescue_action,
     resolve_command,
+    set_music_volume,
     set_volume,
 )
 from pixelpilot.localization import say
@@ -62,6 +63,65 @@ class ResolveCommandTests(unittest.TestCase):
         for text, arguments in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(resolve_command(text), ArcadeCommand("regler_volume", arguments))
+
+    def test_general_volume_synonyms(self):
+        cases = {
+            "Baisse le son.": {"action": "baisser"},
+            "Moins fort s'il te plaît.": {"action": "baisser"},
+            "C'est trop bruyant.": {"action": "baisser"},
+            "Réduis le volume.": {"action": "baisser"},
+            "Remonte le volume.": {"action": "monter"},
+            "Plus fort !": {"action": "monter"},
+            "Arrête le son.": {"action": "couper"},
+            "Lower the volume.": {"action": "baisser"},
+            "Turn the sound up.": {"action": "monter"},
+        }
+        for text, arguments in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(resolve_command(text), ArcadeCommand("regler_volume", arguments))
+
+    def test_clear_music_requests(self):
+        cases = {
+            "Baisse la musique.": {"action": "baisser"},
+            "La musique est trop forte.": {"action": "baisser"},
+            "Baisse le volume de la musique de 10.": {"action": "baisser", "niveau": 10},
+            "Monte la musique.": {"action": "monter"},
+            "Mets la musique à 30 %.": {"action": "regler", "niveau": 30},
+            "Coupe la musique.": {"action": "couper"},
+            "Arrête la musique.": {"action": "couper"},
+            "Turn the music down.": {"action": "baisser"},
+            "Mute the music.": {"action": "couper"},
+        }
+        for text, arguments in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(resolve_command(text), ArcadeCommand("regler_musique", arguments))
+
+    def test_a_target_level_sets_it_even_after_a_direction(self):
+        cases = {
+            "Baisse le son de la musique à 3%.": ("regler_musique", {"action": "regler", "niveau": 3}),
+            "Montre la musique à 100% !": ("regler_musique", {"action": "regler", "niveau": 100}),
+            "Monte le son à 80": ("regler_volume", {"action": "regler", "niveau": 80}),
+            "Turn the music down to 20": ("regler_musique", {"action": "regler", "niveau": 20}),
+            "Monte la musique de 10": ("regler_musique", {"action": "monter", "niveau": 10}),
+        }
+        for text, (tool, arguments) in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(resolve_command(text), ArcadeCommand(tool, arguments))
+
+    def test_misheard_and_indirect_music_requests(self):
+        for text in ("Montre la musique.", "Montre le son de la musique.", "Je n'entends pas la musique."):
+            with self.subTest(text=text):
+                self.assertEqual(resolve_command(text), ArcadeCommand("regler_musique", {"action": "monter"}))
+        self.assertIsNone(resolve_command("Montre-moi les contrôles de Hunt"))
+
+    def test_music_and_general_volume_together_are_not_guessed(self):
+        for text in (
+            "Baisse la musique et le volume général",
+            "Monte la musique de Hunt",
+            "Arrête de parler",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(resolve_command(text))
 
     def test_random_game_is_picked_and_marked(self):
         for text in (
@@ -143,6 +203,47 @@ class RescueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cabinet.rtvi.sent, [])
         self.assertEqual(self.cabinet.spoken, [WHICH_GAME])
 
+    async def test_music_request_is_rescued_on_the_music_volume(self):
+        self.cabinet.rtvi.message = "Musique réglée à 60 %."
+        self.assertTrue(await rescue_action(self.llm, context("Baisse la musique")))
+        self.assertEqual(self.cabinet.rtvi.sent[-1]["action"], "set_music_volume")
+        self.assertEqual(self.cabinet.rtvi.sent[-1]["mode"], "down")
+        self.assertEqual(self.cabinet.spoken, ["D'accord. Musique réglée à 60 pour cent."])
+
+    async def test_a_bare_level_follows_the_previous_music_change(self):
+        ctx = LLMContext(
+            messages=[
+                {"role": "user", "content": "Coupe la musique"},
+                {"role": "assistant", "content": "", "tool_calls": [
+                    {"id": "1", "type": "function",
+                     "function": {"name": "regler_musique", "arguments": '{"action": "couper"}'}}]},
+                {"role": "tool", "tool_call_id": "1", "content": '{"ok": true}'},
+                {"role": "user", "content": "A 30% !"},
+            ],
+            tools=arcade_tools(),
+        )
+        self.assertTrue(offer_tools(ctx))
+        self.assertTrue(await rescue_action(self.llm, ctx))
+        self.assertEqual(self.cabinet.rtvi.sent[-1]["action"], "set_music_volume")
+        self.assertEqual(self.cabinet.rtvi.sent[-1]["mode"], "set")
+        self.assertEqual(self.cabinet.rtvi.sent[-1]["level"], 30)
+
+    async def test_monte_a_100_after_a_spoken_music_confirmation_targets_the_music(self):
+        ctx = LLMContext(
+            messages=[
+                {"role": "user", "content": "Je mets la musique à 10%"},
+                {"role": "assistant", "content": "D'accord. Musique réglée à 10 pour cent."},
+                {"role": "user", "content": "Monte à 100%."},
+            ],
+            tools=arcade_tools(),
+        )
+        self.assertEqual(
+            player_command(ctx), ArcadeCommand("regler_musique", {"action": "regler", "niveau": 100})
+        )
+
+    async def test_a_bare_level_without_a_previous_volume_change_is_not_guessed(self):
+        self.assertIsNone(player_command(context("A 30% !")))
+
     async def test_unclear_request_is_not_rescued(self):
         self.assertFalse(await rescue_action(self.llm, context("Mets-moi un truc")))
         self.assertEqual(self.cabinet.rtvi.sent, [])
@@ -189,6 +290,18 @@ class ModelToolCallTests(unittest.IsolatedAsyncioTestCase):
         sent = await self.call(set_volume, "Mets le volume à 30", action="regler", niveau=80)
         self.assertEqual(sent["level"], 30)
 
+    async def test_music_request_overrides_a_general_volume_tool_call(self):
+        sent = await self.call(set_volume, "Baisse la musique", action="baisser")
+        self.assertEqual(sent["action"], "set_music_volume")
+
+    async def test_general_request_overrides_a_music_tool_call(self):
+        sent = await self.call(set_music_volume, "Baisse le son", action="baisser")
+        self.assertEqual(sent["action"], "set_volume")
+
+    async def test_model_music_choice_stands_when_the_parser_has_no_opinion(self):
+        sent = await self.call(set_music_volume, "La musique me gêne", action="baisser")
+        self.assertEqual(sent["action"], "set_music_volume")
+
 
 CLAIM = "Je vais lancer le jeu. Tu verras un timer."
 
@@ -202,6 +315,9 @@ class ClaimTests(unittest.TestCase):
             "Je mets le volume à 50.",
             "Je te ramène au menu.",
             "I'll launch it now.",
+            "Regler la musique à 30%.",
+            "Je vais ajuster le son de la musique à 20 %.",
+            "La musique est désormais à 100 % dans le cabinet.",
         ):
             with self.subTest(text=text):
                 self.assertTrue(claims_action(text))
