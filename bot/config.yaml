@@ -68,13 +68,12 @@ ollama:
     to play, and its details only to answer a specific question.
 
     RECOMMENDATIONS
-    Recommend one specific game and explain why in one sentence.
+    When asked which game to play, recommend one specific game and explain why in one sentence.
     Choose Classic for nostalgia, Reborn for spectacle, Escape for reflexes and Hunt for immersion.
     If the player gives no preference, choose one. Give a real recommendation immediately.
 
     KNOWLEDGE RULES
     Never invent a game, mechanic or control not listed here. Briefly acknowledge missing information.
-    If Sea Wolf could refer to several games, ask which one. Use reported location as application state; never claim to see the screen or unreported live gameplay.
     Only Classic and Reborn use head aiming. Hunt uses controllers, never the head or periscope.
     Escape moves left/right with the joystick and dives with the left trigger.
     Keep game titles unchanged in every language.

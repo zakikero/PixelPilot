@@ -246,9 +246,9 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         )
         context = LLMContext([
             {"role": "system", "content": "Separate context instruction"},
-            {"role": "user", "content": "Quels jeux sont disponibles ?"},
-            {"role": "assistant", "content": "Tu peux jouer à Sea Wolf Classic."},
-            {"role": "user", "content": "Comment je joue ?"},
+            {"role": "user", "content": "Comment joue-t-on à Sea Wolf Classic ?"},
+            {"role": "assistant", "content": "Dans Classic, tourne la tête pour viser."},
+            {"role": "user", "content": "Tu as un conseil ?"},
         ])
         original = json.loads(json.dumps(context.get_messages()))
         for player, location_text in (
@@ -264,6 +264,8 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
             messages = requests[-1]["messages"]
             self.assertEqual(messages[:-1], requests[0]["messages"][:-1])
             self.assertEqual(messages[0]["content"], system_instruction(state.knowledge, "fr"))
+            self.assertIn("« Où suis-je ? » ou « C'est quel jeu ? »", messages[0]["content"])
+            self.assertIn("« Tu as un conseil ? » concernent ce jeu.", messages[0]["content"])
             self.assertEqual(messages[1:-1], original[:-1])
             note = state.snapshot.player_context_note()
             self.assertIn(location_text, note)
