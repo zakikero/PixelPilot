@@ -8,7 +8,8 @@ extras are not installed in this WebRTC image.
 
 ## Build and run
 
-From the repository root:
+To test the code in this checkout, build the image locally. Run from the
+repository root:
 
 ```bash
 docker build --pull -t pixelpilot:local ./bot
@@ -130,7 +131,8 @@ See [Pipecat's development runner](https://docs.pipecat.ai/server/utilities/runn
 
 ## GitLab image publishing
 
-The root `.gitlab-ci.yml` runs on every push to `main`. It uses GitLab's
+The root `.gitlab-ci.yml` runs on pushes to `main`. Use a local build when
+testing a merge-request branch before merge. The pipeline uses GitLab's
 built-in registry credentials and rootless BuildKit to build `bot/Dockerfile`
 for **linux/amd64** and push:
 
