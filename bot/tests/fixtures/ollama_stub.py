@@ -47,7 +47,10 @@ class Handler(BaseHTTPRequestHandler):
         if (
             self.path != "/v1/chat/completions"
             or request["model"] != "fixture"
-            or (not all(word in user_text.lower() for word in question_words) and not language_request)
+            or (
+                not all(word in user_text.lower() for word in question_words)
+                and not language_request
+            )
         ):
             self.send_error(400, "Replay must include the Sea Wolf Hunt question and fixture model")
             return

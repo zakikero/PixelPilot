@@ -69,12 +69,18 @@ class SessionPipeline(Pipeline):
     without releasing native resources twice after an ordinary conversation.
     """
 
-    def __init__(self, *args, language_controller=None, **kwargs):
+    def __init__(
+        self,
+        *args,
+        language_controller: RuntimeLanguageController | None = None,
+        prompt_state: SessionPromptState | None = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
-        self.language_controller: RuntimeLanguageController | None = language_controller
+        self.language_controller = language_controller
+        self.prompt_state = prompt_state
         self.context_controller: PlayerContextController | None = None
         self.language_requests: LanguageRequests | None = None
-        self.prompt_state: SessionPromptState | None = None
         self._cleanup_task: asyncio.Task[None] | None = None
 
     async def cleanup(self):
@@ -155,9 +161,7 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
     cleanup.push_async_callback(stt.cleanup)
 
     async def pronounce(text: str, aggregation_type) -> str:
-        return await respell_for_tts(
-            text, aggregation_type, language=session_language(config).code
-        )
+        return await respell_for_tts(text, aggregation_type, language=session_language(config).code)
 
     tts = await _load_in_thread(
         lambda: KokoroTTSService(
@@ -280,9 +284,9 @@ async def _create_pipeline(transport, config, cleanup: AsyncExitStack) -> Sessio
             assistant_aggregator,
         ],
         language_controller=language_controller,
+        prompt_state=prompt_state,
     )
-    # The worker now owns cleanup of the assembled processors and analyzers.
-    pipeline.prompt_state = prompt_state
+    # The assembled pipeline now owns processor and analyzer cleanup.
     cleanup.pop_all()
     return pipeline
 
@@ -332,6 +336,45 @@ async def _prepare_session_pipeline(transport, config) -> SessionPipeline:
                 logger.exception("Pipeline cleanup after cancelled startup failed")
         raise
     return pipeline
+
+
+def _attach_client_controls(
+    pipeline: SessionPipeline,
+    worker: PipelineWorker,
+    language_controller: RuntimeLanguageController,
+    bridge: ArcadeBridge | None,
+    config: dict[str, Any],
+) -> None:
+    language_controller.attach(worker, bridge)
+    if pipeline.prompt_state is None:
+        return
+
+    extensions = config["player_context"]
+    timeout = extensions["language_request_timeout_secs"]
+    context_controller = PlayerContextController(
+        pipeline.prompt_state,
+        enabled=extensions["enabled"],
+        language_enabled=bridge is not None and extensions["voice_language_requests"],
+        language_timeout=timeout,
+    )
+    pipeline.context_controller = context_controller
+    context_controller.attach(worker.rtvi)
+    if bridge is None:
+        return
+
+    language_requests = LanguageRequests(
+        context_controller=context_controller,
+        runtime=language_controller,
+        bridge=bridge,
+        timeout=timeout,
+    )
+    pipeline.language_requests = language_requests
+    bridge.language_requests = language_requests
+    language_controller.llm.tools_provider = lambda: arcade_tools(
+        language_controller.current.code,
+        language_requests=language_requests.supported,
+    )
+    worker.rtvi.add_event_handler("on_client_message", language_requests.handle_message)
 
 
 async def _run_session(transport, runner_args, config, session_id: str, observers=None) -> None:
@@ -408,26 +451,7 @@ async def _run_session(transport, runner_args, config, session_id: str, observer
         if bridge is not None:
             bridge.attach(worker.rtvi)
         if language_controller is not None:
-            language_controller.attach(worker, bridge)
-            if pipeline.prompt_state is not None:
-                extensions = config["player_context"]
-                pipeline.context_controller = PlayerContextController(
-                    pipeline.prompt_state, enabled=extensions["enabled"],
-                    language_enabled=bool(bridge and extensions["voice_language_requests"]),
-                    language_timeout=extensions["language_request_timeout_secs"],
-                )
-                pipeline.context_controller.attach(worker.rtvi)
-                if bridge is not None:
-                    pipeline.language_requests = LanguageRequests(
-                        context_controller=pipeline.context_controller, runtime=language_controller,
-                        bridge=bridge, timeout=extensions["language_request_timeout_secs"],
-                    )
-                    bridge.language_requests = pipeline.language_requests
-                    language_controller.llm.tools_provider = lambda: arcade_tools(
-                        language_controller.current.code,
-                        language_requests=bool(bridge.language_requests and bridge.language_requests.supported),
-                    )
-                    worker.rtvi.add_event_handler("on_client_message", pipeline.language_requests.handle_message)
+            _attach_client_controls(pipeline, worker, language_controller, bridge, config)
         runner = WorkerRunner(
             handle_sigint=runner_args.handle_sigint,
             handle_sigterm=runner_args.handle_sigterm,

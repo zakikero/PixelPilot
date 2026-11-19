@@ -61,9 +61,15 @@ class PipelineLanguageTests(unittest.IsolatedAsyncioTestCase):
                             ("fr", "Si Woulf Heunnte"),
                             ("en", "Sea Wolf Hunt"),
                         ):
-                            config["session_language"] = resolve_language(config, {"language": selected})
-                            self.assertEqual(await pronounce("Sea Wolf Hunt", "sentence"), spoken_title)
-                            self.assertEqual(fallback(), say(cast(LanguageCode, selected), "not_understood"))
+                            config["session_language"] = resolve_language(
+                                config, {"language": selected}
+                            )
+                            self.assertEqual(
+                                await pronounce("Sea Wolf Hunt", "sentence"), spoken_title
+                            )
+                            self.assertEqual(
+                                fallback(), say(cast(LanguageCode, selected), "not_understood")
+                            )
                     finally:
                         await pipeline.cleanup()
 

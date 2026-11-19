@@ -201,6 +201,7 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         # Small models sometimes write a tool call as JSON text. Nothing from the
         # first "{" of a response on is ever spoken.
         self._wrote_json = False
+        self._spoke = False
         self._action_fallback = action_fallback
         self._action_turn = False
         self._tool_called = False
@@ -233,27 +234,37 @@ class BoundedOllamaLLMService(OLLamaLLMService):
     def build_chat_completion_params(self, params_from_context) -> dict:
         params = super().build_chat_completion_params(params_from_context)
         messages = [dict(message) for message in params["messages"]]
-        snapshot = self.prompt_state.snapshot if self.prompt_state is not None else None
-        language = snapshot.language if snapshot is not None else self.response_language
-        instruction = turn_language_instruction(language)
-        if snapshot is not None and self.prompt_state is not None:
-            logger.debug("LLM context revision={} language={} location={} game={}",
-                         snapshot.revision, snapshot.language, snapshot.context.location,
-                         snapshot.context.game_id)
-            # A scene change should first affect the outbound user turn, after the history.
-            instruction = f"{instruction}\n\n{snapshot.player_context_note()}"
+        prompt_state = self.prompt_state
+        if prompt_state is None:
+            instruction = turn_language_instruction(self.response_language)
+        else:
+            snapshot = prompt_state.snapshot
+            logger.debug(
+                "LLM context revision={} language={} location={} game={}",
+                snapshot.revision,
+                snapshot.language,
+                snapshot.context.location,
+                snapshot.context.game_id,
+            )
+            # Keep the Ollama prefix stable across scene changes.
+            language_instruction = turn_language_instruction(snapshot.language)
+            instruction = f"{language_instruction}\n\n{snapshot.player_context_note()}"
             managed = {
                 "role": "system",
-                "content": system_instruction(self.prompt_state.knowledge, language),
+                "content": system_instruction(prompt_state.knowledge, snapshot.language),
             }
-            # The pinned adapter prepends the service instruction before this method.
-            # Keep separate context-originated system messages and all tool exchanges.
-            if messages and messages[0].get("role") == "system" and (
-                messages[0].get("content") == getattr(self.settings, "system_instruction", None)
+            # Replace the prepended service instruction and preserve context system messages.
+            if (
+                messages
+                and messages[0].get("role") == "system"
+                and messages[0].get("content") == getattr(self.settings, "system_instruction", None)
             ):
                 messages[0] = managed
             else:
                 messages.insert(0, managed)
+
+        # Add the instruction to the outbound user message without changing history.
+        # This also preserves subsequent tool calls and results in their original order.
         for message in reversed(messages):
             if message.get("role") != "user":
                 continue
@@ -265,9 +276,6 @@ class BoundedOllamaLLMService(OLLamaLLMService):
             break
         else:
             messages.append({"role": "user", "content": instruction})
-        # Ollama's Llama template supports user/assistant/tool turns. Reinforce the
-        # current setting beside the latest question, including after tool calls.
-        # Keep the recorded transcript and conversation history free of reminders.
         params["messages"] = messages
         return params
 
@@ -302,11 +310,11 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         if self.tools_provider is not None:
             context.set_tools(self.tools_provider())
         tools = context.tools
-        offered = tools is not NOT_GIVEN and (self._tool_gate is None or self._tool_gate(context))
-        withhold = tools is not NOT_GIVEN and not offered
-        if withhold:
+        has_tools = tools is not NOT_GIVEN
+        withhold_tools = has_tools and self._tool_gate is not None and not self._tool_gate(context)
+        if withhold_tools:
             context.set_tools(NOT_GIVEN)
-        self._action_turn = offered and self._action_fallback is not None
+        self._action_turn = has_tools and not withhold_tools and self._action_fallback is not None
         self._tool_called = False
         self._held_text = []
         self._wrote_json = False
@@ -315,30 +323,32 @@ class BoundedOllamaLLMService(OLLamaLLMService):
             async with asyncio.timeout(self._limits["turn_timeout_secs"]):
                 await super()._process_context(context)
         finally:
-            if withhold:
-                context.set_tools(self.tools_provider() if self.tools_provider is not None else tools)
+            if withhold_tools:
+                # Capabilities can change during generation. Restore the current schema.
+                context.set_tools(
+                    self.tools_provider() if self.tools_provider is not None else tools
+                )
             action_turn, self._action_turn = self._action_turn, False
             held, self._held_text = self._held_text, []
-        if not action_turn and not self._tool_called and self._wrote_json and not self._spoke:
-            # Only JSON, nothing spoken: act on a clear request, else say so.
-            if self._action_rescue is not None and await self._action_rescue(self, context):
-                return
-            if self._action_fallback is not None:
-                await self.push_frame(TTSSpeakFrame(self._fallback_text()))
-            return
-        if not action_turn or self._tool_called:
+        if self._tool_called:
             if held:
                 logger.debug("Dropped text around a tool call: {}", "".join(f.text for f in held))
             return
+        # On ordinary turns only a JSON-only response needs recovery.
+        if not action_turn and (not self._wrote_json or self._spoke):
+            return
         if self._action_rescue is not None and await self._action_rescue(self, context):
+            return
+        if not action_turn:
+            if self._action_fallback is not None:
+                await self.push_frame(TTSSpeakFrame(self._fallback_text()))
             return
         reply = "".join(frame.text for frame in held)
         claimed = self._claims_action is not None and self._claims_action(reply)
         if not reply.strip() or self._wrote_json or claimed:
-            logger.info("Reply claims an action without a tool call: {!r}", reply)
+            logger.info("Suppressing unconfirmed action-turn reply: {!r}", reply)
             await self.push_frame(TTSSpeakFrame(self._fallback_text()))
             return
-        # An ordinary answer or conversation: speak it as usual.
         for frame in held:
             await self.push_frame(frame)
 

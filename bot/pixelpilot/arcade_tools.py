@@ -39,31 +39,16 @@ from pipecat.adapters.schemas.tools_schema import ToolsSchema
 from pipecat.frames.frames import FunctionCallResultProperties, TTSSpeakFrame
 from pipecat.services.llm_service import FunctionCallParams
 
+from .game_catalog import GAME_TITLES as GAMES
 from .language_requests import language_intent
 from .localization import MESSAGES, LanguageCode, say
 
 COMMAND_TYPE = "seawolf-command"
 RESULT_TYPE = "seawolf-command-result"
 
-# Spoken when an action request cannot be resolved into a cabinet command.
-NOT_UNDERSTOOD = "Désolé, je n'ai pas compris."
-WHICH_GAME = "Lequel : Classic, Reborn, Escape ou Hunt ?"
-# A launch whose game could not be understood; the player's next answer launches it.
-GAME_NOT_UNDERSTOOD = (
-    "Désolé, je n'ai pas compris quel jeu. Tu as le choix entre Classic, Reborn, Escape et Hunt."
-)
-# Found in GAME_NOT_UNDERSTOOD, WHICH_GAME and the matching tool result.
-_GAME_CHOICE_MARKERS = ("Classic, Reborn, Escape",)
-# Replaces a reply that was only a generic offer ("Qu'est-ce que tu veux faire ?").
-OFFER = "Je peux t'expliquer un jeu ou le lancer pour toi."
+# Shared wording in both localized game-choice replies and their tool result.
+_GAME_CHOICE_MARKER = "Classic, Reborn, Escape"
 
-# Tool value -> title in the Unity game catalog (GameEntry.gameTitle).
-GAMES = {
-    "sea_wolf_classic": "Sea Wolf Classic",
-    "sea_wolf_reborn": "Sea Wolf Reborn",
-    "sea_wolf_escape": "Sea Wolf Escape",
-    "sea_wolf_hunt": "Sea Wolf Hunt",
-}
 MENU = "menu"
 # A host's send-off after a launch confirmation, picked at random.
 CHEERS = {
@@ -221,9 +206,12 @@ _CLAIMED_ACTION = re.compile(
 
 def claims_action(text: str) -> bool:
     """True when a reply says it performs a cabinet action (only a tool can)."""
-    return bool(_CLAIMED_ACTION.search(_plain(text))) or bool(re.search(
-        r"\b(?:i (?:now |will |can )?(?:speak|switch|respond)|je (?:parle|passe|reponds))\b",
-        _plain(text)))
+    return bool(_CLAIMED_ACTION.search(_plain(text))) or bool(
+        re.search(
+            r"\b(?:i (?:now |will |can )?(?:speak|switch|respond)|je (?:parle|passe|reponds))\b",
+            _plain(text),
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -378,7 +366,13 @@ def last_launched_game(context: Any) -> str | None:
 # Spoken confirmations of each volume tool, as found in the agent's previous reply.
 _VOLUME_REPLIES = {
     "regler_musique": ("musique réglée", "musique est coupée", "volume de la musique", "the music"),
-    "regler_volume": ("volume réglé", "son est coupé", "le volume a été", "the volume", "the sound"),
+    "regler_volume": (
+        "volume réglé",
+        "son est coupé",
+        "le volume a été",
+        "the volume",
+        "the sound",
+    ),
 }
 
 
@@ -397,22 +391,23 @@ def last_volume_tool(context: Any) -> str | None:
 
 
 def _volume_follow_up(context: Any, plain: str) -> ArcadeCommand | None:
-    """"À 30 % !" or "monte à 100" right after a volume change adjusts the same setting."""
+    """Apply short follow-up requests to the last volume setting."""
     if len(plain.split()) > 6 or _mentions_sound(plain):
         return None
     if not (_TO_LEVEL.search(plain) or _UP.search(plain) or _DOWN.search(plain) or "%" in plain):
         return None
     tool = last_volume_tool(context)
-    arguments = _volume_arguments(plain) if tool else None
+    if not tool:
+        return None
+    arguments = _volume_arguments(plain)
     return ArcadeCommand(tool, arguments) if arguments is not None else None
 
 
 def asked_which_game(context: Any) -> bool:
     """True when the agent's answer to the previous request asked which game."""
     return any(
-        marker in _text(message.get("content"))
+        _GAME_CHOICE_MARKER in _text(message.get("content"))
         for message in _previous_exchange(context)
-        for marker in _GAME_CHOICE_MARKERS
     )
 
 
@@ -521,16 +516,24 @@ class ArcadeBridge:
         future = self._pending.get(str(data.get("id")))
         if future is not None and not future.done():
             future.set_result(
-                {"ok": data.get("ok") is True, "message": str(data.get("message") or ""),
-                 **{key: data[key] for key in ("status", "language", "settings_revision", "code")
-                    if key in data}}
+                {
+                    "ok": data.get("ok") is True,
+                    "message": str(data.get("message") or ""),
+                    **{
+                        key: data[key]
+                        for key in ("status", "language", "settings_revision", "code")
+                        if key in data
+                    },
+                }
             )
 
     async def send(self, action: str, **arguments: Any) -> dict[str, Any]:
         """Return the cabinet's result, or a failure if it is absent or silent."""
         return await self.send_command(action, **arguments)
 
-    async def send_command(self, action: str, *, request_id=None, **arguments: Any) -> dict[str, Any]:
+    async def send_command(
+        self, action: str, *, request_id=None, **arguments: Any
+    ) -> dict[str, Any]:
         """An explicit request ID lets a new language operation safely replay acceptance."""
         if self._rtvi is None:
             return {"ok": False, "message": say(self.language, "disconnected")}
@@ -543,7 +546,11 @@ class ArcadeBridge:
             )
             result = await asyncio.wait_for(future, self._timeout_secs)
         except TimeoutError:
-            result = {"ok": False, "code": "command-timeout", "message": say(self.language, "timeout")}
+            result = {
+                "ok": False,
+                "code": "command-timeout",
+                "message": say(self.language, "timeout"),
+            }
         finally:
             self._pending.pop(command_id, None)
         logger.info("Arcade command {} {}: {}", action, arguments, result)
@@ -757,7 +764,11 @@ async def launch_game(params: FunctionCallParams) -> None:
     language = _language(params)
     arguments = _checked_arguments(params, "lancer_jeu")
     if arguments.get("unclear"):
-        await _finish(params, {"ok": False, "message": "Request not understood."}, say(language, "not_understood"))
+        await _finish(
+            params,
+            {"ok": False, "message": "Request not understood."},
+            say(language, "not_understood"),
+        )
         return
     if arguments.get("jeu") is None:
         # ASCII on purpose: asked_which_game() finds it even in escaped JSON.
@@ -813,13 +824,23 @@ async def change_language(params: FunctionCallParams) -> None:
     bridge = _bridge(params)
     language = _language(params)
     command = player_command(params.context, guard=False)
-    target = command.arguments["language"] if command is not None and command.tool == "changer_langue" else None
+    target = (
+        command.arguments["language"]
+        if command is not None and command.tool == "changer_langue"
+        else None
+    )
     if target is None:
-        await _finish(params, {"ok": False, "code": "not-requested"}, say(language, "not_understood"))
+        await _finish(
+            params, {"ok": False, "code": "not-requested"}, say(language, "not_understood")
+        )
         return
     requests = bridge.language_requests if bridge else None
     if requests is None:
-        await _finish(params, {"ok": False, "code": "unsupported-capability"}, say(language, "language_unavailable"))
+        await _finish(
+            params,
+            {"ok": False, "code": "unsupported-capability"},
+            say(language, "language_unavailable"),
+        )
         return
     result, spoken, operation = await requests.request(target)
     try:
@@ -876,16 +897,24 @@ async def rescue_action(llm: Any, context: Any) -> bool:
 def arcade_tools(language: LanguageCode = "fr", *, language_requests: bool = False) -> ToolsSchema:
     """Tools advertised to the LLM; handlers are registered with their schemas."""
     return ToolsSchema(
-        standard_tools=([
-            FunctionSchema(
-                name="changer_langue",
-                description=("Change the saved cabinet and agent language only on an explicit request."
-                             if language == "en" else
-                             "Change la langue enregistrée de la borne et de l'agent sur demande explicite."),
-                properties={"language": {"type": "string", "enum": ["en", "fr"]}},
-                required=["language"], handler=change_language,
-            )
-        ] if language_requests else []) + [
+        standard_tools=(
+            [
+                FunctionSchema(
+                    name="changer_langue",
+                    description=(
+                        "Change the saved cabinet and agent language only on an explicit request."
+                        if language == "en"
+                        else "Change la langue enregistrée de la borne et de l'agent sur demande explicite."
+                    ),
+                    properties={"language": {"type": "string", "enum": ["en", "fr"]}},
+                    required=["language"],
+                    handler=change_language,
+                )
+            ]
+            if language_requests
+            else []
+        )
+        + [
             FunctionSchema(
                 name="lancer_jeu",
                 description=(

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from .player_context import GameId
+from .game_catalog import GAME_TITLES, GameId
 
 BOT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BOT_DIR / "config.yaml"
@@ -225,9 +225,7 @@ class BotSettings(SettingsModel):
     @field_validator("game_knowledge")
     @classmethod
     def complete_catalog(cls, value):
-        if value and set(value) != {
-            "sea_wolf_classic", "sea_wolf_reborn", "sea_wolf_escape", "sea_wolf_hunt"
-        }:
+        if value and value.keys() != GAME_TITLES.keys():
             raise ValueError("game_knowledge must contain all four catalog IDs")
         return value
 
@@ -288,8 +286,7 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
         effective = BotSettings.model_validate(validated).model_dump()
         if effective["game_knowledge"]:
             facts = "\n\n".join(
-                f"{game['title']}\n{game['facts']}"
-                for game in effective["game_knowledge"].values()
+                f"{game['title']}\n{game['facts']}" for game in effective["game_knowledge"].values()
             )
             effective["ollama"]["system_instruction"] += "\n\nGAME REFERENCE FACTS\n" + facts
         return effective
