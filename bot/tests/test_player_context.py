@@ -37,7 +37,7 @@ class PlayerContextTests(unittest.TestCase):
         self.assertTrue(self.controller.apply(SET_CONTEXT, "three", menu)["ok"])
         self.assertEqual(self.controller.apply(SET_CONTEXT, "one", first)["code"], "stale-context")
         self.assertEqual(self.controller.apply(GET_CONTEXT, "query", {})["game_id"], None)
-        self.assertNotIn("currently in Sea Wolf Escape", self.prompt.render())
+        self.assertNotIn("currently in Sea Wolf Escape", self.prompt.snapshot.player_context_note())
 
     def test_bad_snapshots_do_not_mutate_current_state(self):
         for change in ({"revision": True}, {"version": True}, {"version": 2},
@@ -58,11 +58,11 @@ class PlayerContextTests(unittest.TestCase):
         for _ in range(80):
             self.prompt.set_context(PlayerContext(location="in_game", game_id="sea_wolf_escape"))
             self.prompt.set_language("en")
-        rendered = self.prompt.render()
+        rendered = self.prompt.snapshot.player_context_note()
         self.assertEqual(rendered.count("CURRENT PLAYER CONTEXT"), 1)
-        self.assertIn("English (en)", rendered)
+        self.assertEqual(self.prompt.snapshot.language, "en")
         self.assertIn("currently in Sea Wolf Escape", rendered)
-        self.assertLess(len(rendered.split("CURRENT PLAYER CONTEXT")[1]), 700)
+        self.assertLess(len(rendered), 700)
         self.controller.close()
         self.assertEqual(self.prompt.context.location, "unknown")
 

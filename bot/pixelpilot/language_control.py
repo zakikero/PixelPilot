@@ -261,8 +261,6 @@ class RuntimeLanguageController(BaseObserver):
                 instruction = system_instruction(
                     self.config["ollama"]["system_instruction"], selected.code
                 )
-                if self.prompt_state is not None:
-                    instruction = self.prompt_state.render(language=selected.code)
                 updates_sent = True
                 await self.worker.queue_frames(
                     [

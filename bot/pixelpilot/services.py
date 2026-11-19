@@ -36,7 +36,7 @@ from pipecat.utils.types import NOT_GIVEN, assert_given
 
 from .history import trim_history
 from .localization import LanguageCode
-from .prompts import turn_language_instruction
+from .prompts import system_instruction, turn_language_instruction
 from .session_prompt import SessionPromptState
 
 
@@ -235,11 +235,17 @@ class BoundedOllamaLLMService(OLLamaLLMService):
         messages = [dict(message) for message in params["messages"]]
         snapshot = self.prompt_state.snapshot if self.prompt_state is not None else None
         language = snapshot.language if snapshot is not None else self.response_language
+        instruction = turn_language_instruction(language)
         if snapshot is not None and self.prompt_state is not None:
             logger.debug("LLM context revision={} language={} location={} game={}",
                          snapshot.revision, snapshot.language, snapshot.context.location,
                          snapshot.context.game_id)
-            managed = {"role": "system", "content": self.prompt_state.render(snapshot)}
+            # A scene change should first affect the outbound user turn, after the history.
+            instruction = f"{instruction}\n\n{snapshot.player_context_note()}"
+            managed = {
+                "role": "system",
+                "content": system_instruction(self.prompt_state.knowledge, language),
+            }
             # The pinned adapter prepends the service instruction before this method.
             # Keep separate context-originated system messages and all tool exchanges.
             if messages and messages[0].get("role") == "system" and (
@@ -248,7 +254,6 @@ class BoundedOllamaLLMService(OLLamaLLMService):
                 messages[0] = managed
             else:
                 messages.insert(0, managed)
-        instruction = turn_language_instruction(language)
         for message in reversed(messages):
             if message.get("role") != "user":
                 continue

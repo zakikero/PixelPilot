@@ -231,7 +231,7 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(tools, ToolsSchema)
         self.assertIn("changer_langue", [tool.name for tool in tools.standard_tools])
 
-    async def test_current_game_and_language_replace_only_managed_outgoing_instruction(self):
+    async def test_game_switch_changes_only_the_latest_outgoing_user_message(self):
         requests = []
 
         def handler(request):
@@ -241,23 +241,37 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         await self.use_transport(handler)
         state = SessionPromptState(load_config()["ollama"]["system_instruction"], "fr")
         self.llm.prompt_state = state
-        self.llm.settings.apply_update(self.llm.Settings(system_instruction=state.render()))
+        self.llm.settings.apply_update(
+            self.llm.Settings(system_instruction=system_instruction(state.knowledge, "fr"))
+        )
         context = LLMContext([
             {"role": "system", "content": "Separate context instruction"},
-            {"role": "user", "content": "Comment je joue ?"},
+            {"role": "user", "content": "Comment joue-t-on à Sea Wolf Classic ?"},
+            {"role": "assistant", "content": "Dans Classic, tourne la tête pour viser."},
+            {"role": "user", "content": "Tu as un conseil ?"},
         ])
         original = json.loads(json.dumps(context.get_messages()))
-        for game in ("sea_wolf_escape", "sea_wolf_classic", None):
-            state.set_context(PlayerContext(location="in_game", game_id=game) if game else
-                              PlayerContext(location="launcher", launcher_view="game_selection"))
-            state.set_language("en")
+        for player, location_text in (
+            (PlayerContext(), "unknown"),
+            (PlayerContext(location="launcher", launcher_view="game_selection"), "game_selection"),
+            (PlayerContext(location="transitioning", target_game_id="sea_wolf_hunt"), "pending"),
+            (PlayerContext(location="in_game", game_id="sea_wolf_hunt"), "sea_wolf_hunt"),
+            (PlayerContext(location="in_game", game_id="sea_wolf_escape"), "sea_wolf_escape"),
+        ):
+            state.set_context(player)
             stream = await self.llm.get_chat_completions(context)
             await stream.close()
             messages = requests[-1]["messages"]
-            self.assertEqual(messages[0]["content"], state.render())
-            self.assertEqual(messages[1], original[0])
-            self.assertEqual(sum("CURRENT PLAYER CONTEXT" in str(m) for m in messages), 1)
-            self.assertIn("English (en)", messages[0]["content"])
+            self.assertEqual(messages[:-1], requests[0]["messages"][:-1])
+            self.assertEqual(messages[0]["content"], system_instruction(state.knowledge, "fr"))
+            self.assertIn("« Où suis-je ? » ou « C'est quel jeu ? »", messages[0]["content"])
+            self.assertIn("« Tu as un conseil ? » concernent ce jeu.", messages[0]["content"])
+            self.assertEqual(messages[1:-1], original[:-1])
+            note = state.snapshot.player_context_note()
+            self.assertIn(location_text, note)
+            self.assertEqual(messages[-1]["content"],
+                             f"{original[-1]['content']}\n\n{turn_language_instruction('fr')}\n\n{note}")
+            self.assertEqual(sum(str(m).count("CURRENT PLAYER CONTEXT") for m in messages), 1)
             self.assertEqual(context.get_messages(), original)
 
     async def test_each_language_switch_refreshes_the_actual_request_without_changing_history(self):
@@ -277,7 +291,11 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         )
         original = json.loads(json.dumps(context.get_messages()))
         knowledge = load_config()["ollama"]["system_instruction"]
+        state = SessionPromptState(knowledge, "fr")
+        state.set_context(PlayerContext(location="in_game", game_id="sea_wolf_hunt"))
+        self.llm.prompt_state = state
         for language in ("fr", "en", "fr", "en"):
+            state.set_language(language)
             self.llm.settings.apply_update(
                 self.llm.Settings(system_instruction=system_instruction(knowledge, language))
             )
@@ -288,7 +306,8 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(messages[0]["content"], system_instruction(knowledge, language))
             self.assertEqual(
                 messages[-1]["content"],
-                original[-1]["content"] + "\n\n" + turn_language_instruction(language),
+                f"{original[-1]['content']}\n\n{turn_language_instruction(language)}"
+                f"\n\n{state.snapshot.player_context_note()}",
             )
             self.assertEqual(
                 sum("[Application instruction:" in str(message["content"]) for message in messages),
@@ -322,9 +341,13 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         params = self.llm.get_llm_adapter().get_llm_invocation_params(
             context, system_instruction=None, convert_developer_to_user=True
         )
+        state = SessionPromptState("Game facts", "fr")
+        self.llm.prompt_state = state
         request = self.llm.build_chat_completion_params(params)
-        self.assertTrue(request["messages"][0]["content"].endswith(turn_language_instruction("fr")))
-        self.assertEqual(request["messages"][1:], original[1:])
+        self.assertEqual(request["messages"][1]["content"],
+                         f"{original[0]['content']}\n\n{turn_language_instruction('fr')}"
+                         f"\n\n{state.snapshot.player_context_note()}")
+        self.assertEqual(request["messages"][2:], original[1:])
         self.assertEqual(context.get_messages(), original)
 
     async def test_language_reminder_preserves_multimodal_content(self):

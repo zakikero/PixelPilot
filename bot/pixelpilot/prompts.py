@@ -88,5 +88,49 @@ def turn_language_instruction(language: LanguageCode) -> str:
     return f"[Application instruction: {TURN_LANGUAGE[language].strip()}]"
 
 
+PLAYER_QUESTIONS = {
+    "en": """CURRENT PLAYER QUESTIONS
+Read the latest player context note from the app. Earlier turns can describe a different game.
+For "Where am I?" or "What game is this?", state the reported location or game. If Unity reports
+an unknown location, say "I don't know where you are yet." Ask which game only if needed.
+In the launcher, say no game is active. During a transition, say entry is still pending.
+
+In a confirmed game, treat "What am I doing?", "What should I do?", "How do I play?", and
+"Any advice?" as questions about that game. For what to do, start with the objective.
+For advice, give one tip using only documented controls and mechanics.
+A game named in the latest question sets that question's
+topic. Use the confirmed game when a title appears only in older turns.
+
+For live score, enemies, screen contents or round progress, say that detail is unavailable.
+For "What's my score right now?", answer only "I don't have access to your current score."
+""",
+    "fr": """QUESTIONS SUR LA SITUATION DU JOUEUR
+Lis la dernière note de l'application sur la situation du joueur. Les échanges précédents
+peuvent parler d'un autre jeu. Pour « Où suis-je ? » ou « C'est quel jeu ? »,
+donne le lieu ou le jeu indiqué. Si le lieu est inconnu, dis « Je ne sais pas encore où tu es. »
+Demande de quel jeu il s'agit seulement si nécessaire. Dans le menu, indique qu'aucun jeu
+n'est actif. Pendant une transition, indique que l'entrée dans la scène est en cours.
+
+Dans un jeu confirmé, « Qu'est-ce que je fais ? », « Qu'est-ce que je dois faire ? »,
+« Comment je joue ? » et « Tu as un conseil ? » concernent ce jeu. Si le joueur demande
+quoi faire, résume le but du jeu en une phrase. Exemple dans Sea Wolf Escape : « Fuis
+le monstre marin et évite les obstacles pour parcourir la plus grande distance possible. »
+Pour un conseil, donne une astuce basée sur les commandes et mécaniques de la fiche.
+Par exemple, dans Sea Wolf Escape : « Maintiens la gâchette gauche pour plonger et
+relâche-la pour remonter. »
+Seul un titre nommé dans la dernière question change le sujet. Un titre mentionné plus tôt
+laisse le jeu actuel comme sujet.
+
+Le score actuel, les ennemis présents, le contenu de l'écran et la progression de la manche
+ne sont pas transmis. À « Quel est mon score en ce moment ? », réponds seulement
+« Je n'ai pas accès à ton score actuel. »
+""",
+}
+
+
 def system_instruction(knowledge: str, language: LanguageCode) -> str:
-    return f"{STYLE[language].strip()}\n\nREFERENCE FACTS\n{knowledge.strip()}"
+    return (
+        f"{STYLE[language].strip()}\n\n"
+        f"{PLAYER_QUESTIONS[language].strip()}\n\n"
+        f"REFERENCE FACTS\n{knowledge.strip()}"
+    )
