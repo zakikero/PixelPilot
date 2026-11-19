@@ -35,8 +35,11 @@ async def verify(args):
     audio_peak = 0.0
 
     def send(kind, data, request_id=None):
-        channel.send(json.dumps({"label": "rtvi-ai", "type": kind,
-                                "id": request_id or uuid4().hex, "data": data}))
+        channel.send(
+            json.dumps(
+                {"label": "rtvi-ai", "type": kind, "id": request_id or uuid4().hex, "data": data}
+            )
+        )
 
     async def command(kind, data, request_id=None):
         request_id = request_id or uuid4().hex
@@ -53,15 +56,31 @@ async def verify(args):
         try:
             assert data["context_epoch"] == epoch
             setting_revision += 1
-            send("client-message", {"t": "seawolf-command-result", "d": {
-                "id": data["id"], "ok": True, "status": "setting-accepted",
-                "language": data["language"], "settings_revision": setting_revision, "message": ""}})
+            send(
+                "client-message",
+                {
+                    "t": "seawolf-command-result",
+                    "d": {
+                        "id": data["id"],
+                        "ok": True,
+                        "status": "setting-accepted",
+                        "language": data["language"],
+                        "settings_revision": setting_revision,
+                        "message": "",
+                    },
+                },
+            )
             runtime_id = uuid4().hex
             applied = await command("set-language", {"language": data["language"]}, runtime_id)
             assert applied["ok"] and applied["status"] == "applied", applied
-            completion = {"command_id": data["id"], "context_epoch": epoch,
-                          "settings_revision": setting_revision, "language": data["language"],
-                          "status": "applied", "runtime_request_id": runtime_id}
+            completion = {
+                "command_id": data["id"],
+                "context_epoch": epoch,
+                "settings_revision": setting_revision,
+                "language": data["language"],
+                "status": "applied",
+                "runtime_request_id": runtime_id,
+            }
             completion_id = uuid4().hex
             result = await command("voice-language-result", completion, completion_id)
             assert result["ok"] and result["status"] == "confirmation-queued", result
@@ -79,8 +98,17 @@ async def verify(args):
     @channel.on("open")
     def opened():
         tasks.append(asyncio.create_task(ping()))
-        send("client-ready", {"version": "2.1.0", "about": {
-            "library": "pixelpilot-context-verifier", "library_version": "1.0.0", "platform": "python"}})
+        send(
+            "client-ready",
+            {
+                "version": "2.1.0",
+                "about": {
+                    "library": "pixelpilot-context-verifier",
+                    "library_version": "1.0.0",
+                    "platform": "python",
+                },
+            },
+        )
 
     @channel.on("message")
     def received(raw):
@@ -113,7 +141,10 @@ async def verify(args):
             while True:
                 frame = await track.recv()
                 audio_bytes += frame.samples * 2
-                audio_peak = max(audio_peak, float(np.max(np.abs(frame.to_ndarray().astype(np.float32)))))
+                audio_peak = max(
+                    audio_peak, float(np.max(np.abs(frame.to_ndarray().astype(np.float32))))
+                )
+
         tasks.append(asyncio.create_task(drain()))
 
     snapshots = []
@@ -122,29 +153,51 @@ async def verify(args):
         await pc.setLocalDescription(await pc.createOffer())
         assert pc.localDescription is not None
         async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.post(args.endpoint, json={
-                "sdp": pc.localDescription.sdp, "type": "offer", "pc_id": None,
-                "restart_pc": False, "request_data": {"language": "fr"}})
+            response = await client.post(
+                args.endpoint,
+                json={
+                    "sdp": pc.localDescription.sdp,
+                    "type": "offer",
+                    "pc_id": None,
+                    "restart_pc": False,
+                    "request_data": {"language": "fr"},
+                },
+            )
             response.raise_for_status()
         answer = response.json()
         await pc.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type=answer["type"]))
         await asyncio.wait_for(ready.wait(), args.timeout)
-        capabilities = await command("player-context-capabilities", {"version": 1,
-            "supported": ["player-context-v1", "voice-language-request-v1"]})
+        capabilities = await command(
+            "player-context-capabilities",
+            {"version": 1, "supported": ["player-context-v1", "voice-language-request-v1"]},
+        )
         assert capabilities["ok"] and len(capabilities["enabled"]) == 2, capabilities
         epoch = capabilities["context_epoch"]
-        states = [("launcher", None, "game_selection"), ("transitioning", None, None)] + [
-            ("in_game", "sea_wolf_" + game, None) for game in ("classic", "reborn", "escape", "hunt")
-        ] + [("launcher", None, "hub")]
+        states = (
+            [("launcher", None, "game_selection"), ("transitioning", None, None)]
+            + [
+                ("in_game", "sea_wolf_" + game, None)
+                for game in ("classic", "reborn", "escape", "hunt")
+            ]
+            + [("launcher", None, "hub")]
+        )
         for revision, (location, game, view) in enumerate(states, 1):
-            packet = {"version": 1, "context_epoch": epoch, "revision": revision,
-                      "location": location, "game_id": game, "launcher_view": view}
+            packet = {
+                "version": 1,
+                "context_epoch": epoch,
+                "revision": revision,
+                "location": location,
+                "game_id": game,
+                "launcher_view": view,
+            }
             assert (await command("set-player-context", packet))["ok"]
             state = await command("get-player-context", {})
             assert state["revision"] == revision and state["game_id"] == game, state
             snapshots.append(state)
-        stale = await command("set-player-context", {
-            "version": 1, "context_epoch": epoch, "revision": 1, "location": "unknown"})
+        stale = await command(
+            "set-player-context",
+            {"version": 1, "context_epoch": epoch, "revision": 1, "location": "unknown"},
+        )
         assert stale["code"] == "stale-context", stale
         for language, text in (("en", "Speak English"), ("fr", "Parle français")):
             stopped.clear()
@@ -161,13 +214,22 @@ async def verify(args):
         assert audio_bytes > 0 and audio_peak > 0, "The received audio track stayed silent"
         assert sum("I now speak English" in text for text in output) == 1, output
         assert sum("Je parle maintenant français" in text for text in output) == 1, output
-        report = {"scope": "real WebRTC; typed requests; simulated Unity setting; no headset or human STT",
-                  "snapshots": snapshots, "operations": language_operations,
-                  "spoken_output": output, "received_audio_bytes": audio_bytes,
-                  "received_audio_peak": audio_peak, "errors": errors}
+        report = {
+            "scope": "real WebRTC; typed requests; simulated Unity setting; no headset or human STT",
+            "snapshots": snapshots,
+            "operations": language_operations,
+            "spoken_output": output,
+            "received_audio_bytes": audio_bytes,
+            "received_audio_peak": audio_peak,
+            "errors": errors,
+        }
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        print(f"PASS: {len(snapshots)} context snapshots and two language actions. Report: {args.output}")
+        args.output.write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(
+            f"PASS: {len(snapshots)} context snapshots and two language actions. Report: {args.output}"
+        )
     finally:
         for task in tasks:
             task.cancel()

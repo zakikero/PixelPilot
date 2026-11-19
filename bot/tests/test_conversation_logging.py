@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import unittest
@@ -228,6 +229,7 @@ with logger.contextualize(session_id="session-console"):
         result = subprocess.run(
             [sys.executable, "-c", script],
             cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "LOGURU_COLORIZE": "False"},
             capture_output=True,
             text=True,
             check=False,

@@ -2,14 +2,14 @@
 
 import json
 from collections import OrderedDict
-from collections.abc import Callable
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-GameId = Literal["sea_wolf_classic", "sea_wolf_reborn", "sea_wolf_escape", "sea_wolf_hunt"]
+from .game_catalog import GameId
+
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
 Revision = Annotated[int, Field(ge=0, le=9007199254740991)]
 CONTEXT_CAPABILITY = "player-context-v1"
@@ -111,27 +111,30 @@ class ReplyCache:
 
 
 class PlayerContextController:
-    def __init__(self, prompt_state, *, enabled=True, language_enabled=False, language_timeout=360.0,
-                 on_capabilities: Callable[[], None] | None = None):
+    def __init__(
+        self, prompt_state, *, enabled=True, language_enabled=False, language_timeout=360.0
+    ):
         self.prompt_state = prompt_state
         self.epoch = uuid4().hex
         self.revision: int | None = None
         self.enabled: frozenset[str] = frozenset()
-        self._available = set()
+        self._available: set[str] = set()
         self.language_timeout = language_timeout
         if enabled:
             self._available.add(CONTEXT_CAPABILITY)
         if language_enabled:
             self._available.add(LANGUAGE_CAPABILITY)
-        self._on_capabilities = on_capabilities
         self._cache = ReplyCache()
         self._closed = False
         self._negotiated = False
 
     def state(self) -> dict:
-        return {"context_epoch": self.epoch, "revision": self.revision,
-                "status": "applied" if self.revision is not None else "unknown",
-                **self.prompt_state.context.model_dump()}
+        return {
+            "context_epoch": self.epoch,
+            "revision": self.revision,
+            "status": "applied" if self.revision is not None else "unknown",
+            **self.prompt_state.context.model_dump(),
+        }
 
     def attach(self, rtvi):
         rtvi.add_event_handler("on_client_message", self.handle_message)
@@ -153,47 +156,67 @@ class PlayerContextController:
             return {"ok": True, **self.state()}
         try:
             if kind == CAPABILITIES:
-                caps = ClientCapabilities.model_validate(data)
-                cached = self._cache.lookup(request_id, data)
-                if cached is not None:
-                    return cached
-                # Negotiation is immutable for a peer; replay cannot downgrade it.
-                selected = frozenset(self._available.intersection(caps.supported))
-                if self._negotiated and selected != self.enabled:
-                    return {"ok": False, "code": "capabilities-already-negotiated"}
-                self.enabled = selected
-                self._negotiated = True
-                if self._on_capabilities:
-                    self._on_capabilities()
-                result = {"ok": True, "version": 1, "enabled": sorted(self.enabled),
-                          "context_epoch": self.epoch, "game_registry_version": GAME_REGISTRY_VERSION,
-                          "language_request_timeout_secs": self.language_timeout}
-                self._cache.remember(request_id, data, result)
-                return result
-            packet = SetPlayerContext.model_validate(data)
-            if CONTEXT_CAPABILITY not in self.enabled:
-                return {"ok": False, "code": "unsupported-capability"}
-            if packet.context_epoch != self.epoch:
-                return {"ok": False, "code": "stale-epoch"}
-            if self.revision is not None and packet.revision < self.revision:
-                return {"ok": False, "code": "stale-context", **self.state()}
-            cached = self._cache.lookup(request_id, data)
-            if cached is not None:
-                return cached
-            context = PlayerContext.model_validate(packet.model_dump(exclude={
-                "version", "context_epoch", "revision"}))
-            if packet.revision == self.revision and context != self.prompt_state.context:
-                return {"ok": False, "code": "revision-conflict", **self.state()}
-            self.prompt_state.set_context(context, revision=packet.revision)
-            self.revision = packet.revision
-            logger.info("Player context revision={} location={} game={}",
-                        self.revision, context.location, context.game_id)
-            result = {"ok": True, "status": "applied", "revision": self.revision,
-                      "context_epoch": self.epoch}
-            self._cache.remember(request_id, data, result)
-            return result
+                return self._negotiate_capabilities(request_id, data)
+            return self._set_context(request_id, data)
         except (ValidationError, TypeError, ValueError):
             return {"ok": False, "code": "invalid-payload"}
+
+    def _negotiate_capabilities(self, request_id: str, data: Any) -> dict:
+        capabilities = ClientCapabilities.model_validate(data)
+        cached = self._cache.lookup(request_id, data)
+        if cached is not None:
+            return cached
+
+        # A retry cannot change the capabilities selected for this peer.
+        selected = frozenset(self._available.intersection(capabilities.supported))
+        if self._negotiated and selected != self.enabled:
+            return {"ok": False, "code": "capabilities-already-negotiated"}
+        self.enabled = selected
+        self._negotiated = True
+        result = {
+            "ok": True,
+            "version": 1,
+            "enabled": sorted(self.enabled),
+            "context_epoch": self.epoch,
+            "game_registry_version": GAME_REGISTRY_VERSION,
+            "language_request_timeout_secs": self.language_timeout,
+        }
+        self._cache.remember(request_id, data, result)
+        return result
+
+    def _set_context(self, request_id: str, data: Any) -> dict:
+        packet = SetPlayerContext.model_validate(data)
+        if CONTEXT_CAPABILITY not in self.enabled:
+            return {"ok": False, "code": "unsupported-capability"}
+        if packet.context_epoch != self.epoch:
+            return {"ok": False, "code": "stale-epoch"}
+        if self.revision is not None and packet.revision < self.revision:
+            return {"ok": False, "code": "stale-context", **self.state()}
+        cached = self._cache.lookup(request_id, data)
+        if cached is not None:
+            return cached
+
+        context = PlayerContext.model_validate(
+            packet.model_dump(exclude={"version", "context_epoch", "revision"})
+        )
+        if packet.revision == self.revision and context != self.prompt_state.context:
+            return {"ok": False, "code": "revision-conflict", **self.state()}
+        self.prompt_state.set_context(context, revision=packet.revision)
+        self.revision = packet.revision
+        logger.info(
+            "Player context revision={} location={} game={}",
+            self.revision,
+            context.location,
+            context.game_id,
+        )
+        result = {
+            "ok": True,
+            "status": "applied",
+            "revision": self.revision,
+            "context_epoch": self.epoch,
+        }
+        self._cache.remember(request_id, data, result)
+        return result
 
     def close(self):
         self._closed = True

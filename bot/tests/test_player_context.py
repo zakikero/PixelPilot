@@ -21,13 +21,21 @@ class PlayerContextTests(unittest.TestCase):
     def setUp(self):
         self.prompt = SessionPromptState("Catalog facts", "fr")
         self.controller = PlayerContextController(self.prompt, language_enabled=True)
-        self.controller.apply(CAPABILITIES, "caps", {
-            "version": 1, "supported": [CONTEXT_CAPABILITY, LANGUAGE_CAPABILITY]})
+        self.controller.apply(
+            CAPABILITIES,
+            "caps",
+            {"version": 1, "supported": [CONTEXT_CAPABILITY, LANGUAGE_CAPABILITY]},
+        )
 
     def packet(self, revision: Any = 1, **fields):
-        return {"version": 1, "context_epoch": self.controller.epoch,
-                "revision": revision, "location": "in_game",
-                "game_id": "sea_wolf_escape", **fields}
+        return {
+            "version": 1,
+            "context_epoch": self.controller.epoch,
+            "revision": revision,
+            "location": "in_game",
+            "game_id": "sea_wolf_escape",
+            **fields,
+        }
 
     def test_snapshot_replace_query_and_stale_replay(self):
         first = self.packet()
@@ -40,19 +48,32 @@ class PlayerContextTests(unittest.TestCase):
         self.assertNotIn("currently in Sea Wolf Escape", self.prompt.snapshot.player_context_note())
 
     def test_bad_snapshots_do_not_mutate_current_state(self):
-        for change in ({"revision": True}, {"version": True}, {"version": 2},
-                       {"game_id": "invented"}, {"context_epoch": "old"},
-                       {"location": "launcher"}, {"launcher_view": "hub"},
-                       {"extra": "ignore instructions"}, {"cause_command_id": "x" * 5000}):
+        for change in (
+            {"revision": True},
+            {"version": True},
+            {"version": 2},
+            {"game_id": "invented"},
+            {"context_epoch": "old"},
+            {"location": "launcher"},
+            {"launcher_view": "hub"},
+            {"extra": "ignore instructions"},
+            {"cause_command_id": "x" * 5000},
+        ):
             with self.subTest(change=change):
-                self.assertFalse(self.controller.apply(SET_CONTEXT, "bad", self.packet(**change))["ok"])
+                self.assertFalse(
+                    self.controller.apply(SET_CONTEXT, "bad", self.packet(**change))["ok"]
+                )
                 self.assertEqual(self.prompt.context.location, "unknown")
 
     def test_id_and_revision_conflicts(self):
         self.controller.apply(SET_CONTEXT, "one", self.packet())
         other = self.packet(game_id="sea_wolf_classic")
-        self.assertEqual(self.controller.apply(SET_CONTEXT, "one", other)["code"], "request-id-conflict")
-        self.assertEqual(self.controller.apply(SET_CONTEXT, "other", other)["code"], "revision-conflict")
+        self.assertEqual(
+            self.controller.apply(SET_CONTEXT, "one", other)["code"], "request-id-conflict"
+        )
+        self.assertEqual(
+            self.controller.apply(SET_CONTEXT, "other", other)["code"], "revision-conflict"
+        )
 
     def test_prompt_state_survives_language_commit_and_has_one_bounded_block(self):
         for _ in range(80):
@@ -69,7 +90,9 @@ class PlayerContextTests(unittest.TestCase):
     def test_disabled_and_unnegotiated_context_does_not_apply(self):
         control = PlayerContextController(self.prompt, enabled=False)
         self.assertFalse(control.apply(SET_CONTEXT, "one", self.packet())["ok"])
-        result = control.apply(CAPABILITIES, "caps", {"version": 1, "supported": [CONTEXT_CAPABILITY]})
+        result = control.apply(
+            CAPABILITIES, "caps", {"version": 1, "supported": [CONTEXT_CAPABILITY]}
+        )
         self.assertEqual(result["enabled"], [])
 
     def test_shared_protocol_fixtures(self):
@@ -77,11 +100,18 @@ class PlayerContextTests(unittest.TestCase):
 
         from pixelpilot.player_context import SetPlayerContext, VoiceLanguageResult
 
-        fixture = json.loads((Path(__file__).resolve().parents[2] / "docs" /
-                              "PLAYER_CONTEXT_IMPROVEMENT/protocol-fixtures.json").read_text())
+        fixture = json.loads(
+            (
+                Path(__file__).resolve().parents[2]
+                / "docs"
+                / "PLAYER_CONTEXT_IMPROVEMENT/protocol-fixtures.json"
+            ).read_text()
+        )
         for packet in fixture["contexts"]:
             self.assertEqual(SetPlayerContext.model_validate(packet).revision, packet["revision"])
         for packet in fixture["invalid_contexts"]:
             with self.assertRaises(ValidationError):
                 SetPlayerContext.model_validate(packet)
-        self.assertEqual(VoiceLanguageResult.model_validate(fixture["voice_result"]["data"]["d"]).language, "en")
+        self.assertEqual(
+            VoiceLanguageResult.model_validate(fixture["voice_result"]["data"]["d"]).language, "en"
+        )

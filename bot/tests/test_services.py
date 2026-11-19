@@ -244,12 +244,14 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         self.llm.settings.apply_update(
             self.llm.Settings(system_instruction=system_instruction(state.knowledge, "fr"))
         )
-        context = LLMContext([
-            {"role": "system", "content": "Separate context instruction"},
-            {"role": "user", "content": "Comment joue-t-on à Sea Wolf Classic ?"},
-            {"role": "assistant", "content": "Dans Classic, tourne la tête pour viser."},
-            {"role": "user", "content": "Tu as un conseil ?"},
-        ])
+        context = LLMContext(
+            [
+                {"role": "system", "content": "Separate context instruction"},
+                {"role": "user", "content": "Comment joue-t-on à Sea Wolf Classic ?"},
+                {"role": "assistant", "content": "Dans Classic, tourne la tête pour viser."},
+                {"role": "user", "content": "Tu as un conseil ?"},
+            ]
+        )
         original = json.loads(json.dumps(context.get_messages()))
         for player, location_text in (
             (PlayerContext(), "unknown"),
@@ -269,8 +271,10 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(messages[1:-1], original[:-1])
             note = state.snapshot.player_context_note()
             self.assertIn(location_text, note)
-            self.assertEqual(messages[-1]["content"],
-                             f"{original[-1]['content']}\n\n{turn_language_instruction('fr')}\n\n{note}")
+            self.assertEqual(
+                messages[-1]["content"],
+                f"{original[-1]['content']}\n\n{turn_language_instruction('fr')}\n\n{note}",
+            )
             self.assertEqual(sum(str(m).count("CURRENT PLAYER CONTEXT") for m in messages), 1)
             self.assertEqual(context.get_messages(), original)
 
@@ -285,7 +289,10 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         context = LLMContext(
             [
                 {"role": "user", "content": "Comment je joue à Sea Wolf Hunt ?"},
-                {"role": "assistant", "content": "Vise avec les manettes et tire avec les gâchettes."},
+                {
+                    "role": "assistant",
+                    "content": "Vise avec les manettes et tire avec les gâchettes.",
+                },
                 {"role": "user", "content": "Et les torpilles ?"},
             ]
         )
@@ -344,9 +351,11 @@ class OllamaTests(unittest.IsolatedAsyncioTestCase):
         state = SessionPromptState("Game facts", "fr")
         self.llm.prompt_state = state
         request = self.llm.build_chat_completion_params(params)
-        self.assertEqual(request["messages"][1]["content"],
-                         f"{original[0]['content']}\n\n{turn_language_instruction('fr')}"
-                         f"\n\n{state.snapshot.player_context_note()}")
+        self.assertEqual(
+            request["messages"][1]["content"],
+            f"{original[0]['content']}\n\n{turn_language_instruction('fr')}"
+            f"\n\n{state.snapshot.player_context_note()}",
+        )
         self.assertEqual(request["messages"][2:], original[1:])
         self.assertEqual(context.get_messages(), original)
 

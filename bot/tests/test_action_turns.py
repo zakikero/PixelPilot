@@ -2,19 +2,17 @@
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Literal
+from unittest.mock import Mock, patch
 
 from pipecat.frames.frames import FunctionCallsStartedFrame, LLMTextFrame, TTSSpeakFrame
 from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.services.llm_service import LLMService
+from pipecat.services.llm_service import FunctionCallParams, LLMService
 from pipecat.services.ollama.llm import OLLamaLLMService
 from test_arcade_tools import FakeRTVI
 
 from pixelpilot.arcade_tools import (
-    GAME_NOT_UNDERSTOOD,
     GAMES,
-    NOT_UNDERSTOOD,
-    WHICH_GAME,
     ArcadeBridge,
     ArcadeCommand,
     _checked_arguments,
@@ -98,7 +96,10 @@ class ResolveCommandTests(unittest.TestCase):
 
     def test_a_target_level_sets_it_even_after_a_direction(self):
         cases = {
-            "Baisse le son de la musique à 3%.": ("regler_musique", {"action": "regler", "niveau": 3}),
+            "Baisse le son de la musique à 3%.": (
+                "regler_musique",
+                {"action": "regler", "niveau": 3},
+            ),
             "Montre la musique à 100% !": ("regler_musique", {"action": "regler", "niveau": 100}),
             "Monte le son à 80": ("regler_volume", {"action": "regler", "niveau": 80}),
             "Turn the music down to 20": ("regler_musique", {"action": "regler", "niveau": 20}),
@@ -109,9 +110,15 @@ class ResolveCommandTests(unittest.TestCase):
                 self.assertEqual(resolve_command(text), ArcadeCommand(tool, arguments))
 
     def test_misheard_and_indirect_music_requests(self):
-        for text in ("Montre la musique.", "Montre le son de la musique.", "Je n'entends pas la musique."):
+        for text in (
+            "Montre la musique.",
+            "Montre le son de la musique.",
+            "Je n'entends pas la musique.",
+        ):
             with self.subTest(text=text):
-                self.assertEqual(resolve_command(text), ArcadeCommand("regler_musique", {"action": "monter"}))
+                self.assertEqual(
+                    resolve_command(text), ArcadeCommand("regler_musique", {"action": "monter"})
+                )
         self.assertIsNone(resolve_command("Montre-moi les contrôles de Hunt"))
 
     def test_music_and_general_volume_together_are_not_guessed(self):
@@ -131,6 +138,7 @@ class ResolveCommandTests(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 command = resolve_command(text)
+                assert command is not None
                 self.assertEqual(command.tool, "lancer_jeu")
                 self.assertIn(command.arguments["jeu"], GAMES)
                 self.assertTrue(command.picked)
@@ -201,7 +209,7 @@ class RescueTests(unittest.IsolatedAsyncioTestCase):
     async def test_ambiguous_game_is_clarified_without_a_command(self):
         self.assertTrue(await rescue_action(self.llm, context("Lance Sea Wolf")))
         self.assertEqual(self.cabinet.rtvi.sent, [])
-        self.assertEqual(self.cabinet.spoken, [WHICH_GAME])
+        self.assertEqual(self.cabinet.spoken, [say("fr", "which_game")])
 
     async def test_music_request_is_rescued_on_the_music_volume(self):
         self.cabinet.rtvi.message = "Musique réglée à 60 %."
@@ -214,9 +222,20 @@ class RescueTests(unittest.IsolatedAsyncioTestCase):
         ctx = LLMContext(
             messages=[
                 {"role": "user", "content": "Coupe la musique"},
-                {"role": "assistant", "content": "", "tool_calls": [
-                    {"id": "1", "type": "function",
-                     "function": {"name": "regler_musique", "arguments": '{"action": "couper"}'}}]},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "1",
+                            "type": "function",
+                            "function": {
+                                "name": "regler_musique",
+                                "arguments": '{"action": "couper"}',
+                            },
+                        }
+                    ],
+                },
                 {"role": "tool", "tool_call_id": "1", "content": '{"ok": true}'},
                 {"role": "user", "content": "A 30% !"},
             ],
@@ -238,7 +257,8 @@ class RescueTests(unittest.IsolatedAsyncioTestCase):
             tools=arcade_tools(),
         )
         self.assertEqual(
-            player_command(ctx), ArcadeCommand("regler_musique", {"action": "regler", "niveau": 100})
+            player_command(ctx),
+            ArcadeCommand("regler_musique", {"action": "regler", "niveau": 100}),
         )
 
     async def test_a_bare_level_without_a_previous_volume_change_is_not_guessed(self):
@@ -276,30 +296,37 @@ class ModelToolCallTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_model_can_pick_a_game_for_an_open_request(self):
         sent = await self.call(launch_game, "Lance-moi un jeu au hasard", jeu="sea_wolf_escape")
+        assert sent is not None
         self.assertEqual(sent["game"], "Sea Wolf Escape")
 
     async def test_model_choice_stands_when_the_parser_has_no_opinion(self):
         sent = await self.call(launch_game, "Lance le jeu avec les poissons", jeu="sea_wolf_hunt")
+        assert sent is not None
         self.assertEqual(sent["game"], "Sea Wolf Hunt")
 
     async def test_player_named_game_overrides_a_wrong_model_choice(self):
         sent = await self.call(launch_game, "Lance Sea Wolf Hunt", jeu="sea_wolf_escape")
+        assert sent is not None
         self.assertEqual(sent["game"], "Sea Wolf Hunt")
 
     async def test_player_volume_overrides_a_wrong_model_level(self):
         sent = await self.call(set_volume, "Mets le volume à 30", action="regler", niveau=80)
+        assert sent is not None
         self.assertEqual(sent["level"], 30)
 
     async def test_music_request_overrides_a_general_volume_tool_call(self):
         sent = await self.call(set_volume, "Baisse la musique", action="baisser")
+        assert sent is not None
         self.assertEqual(sent["action"], "set_music_volume")
 
     async def test_general_request_overrides_a_music_tool_call(self):
         sent = await self.call(set_music_volume, "Baisse le son", action="baisser")
+        assert sent is not None
         self.assertEqual(sent["action"], "set_volume")
 
     async def test_model_music_choice_stands_when_the_parser_has_no_opinion(self):
         sent = await self.call(set_music_volume, "La musique me gêne", action="baisser")
+        assert sent is not None
         self.assertEqual(sent["action"], "set_music_volume")
 
 
@@ -348,7 +375,7 @@ class ActionTurnTests(unittest.IsolatedAsyncioTestCase):
             history={"max_messages": 24, "max_characters": 24000},
             tool_gate=offer_tools,
             action_rescue=rescue_action,
-            action_fallback=NOT_UNDERSTOOD,
+            action_fallback=say("fr", "not_understood"),
             claims_action=claims_action,
             settings=BoundedOllamaLLMService.Settings(model="fake", max_tokens=160),
         )
@@ -380,7 +407,7 @@ class ActionTurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unclear_request_without_a_tool_call_is_not_understood(self):
         await self.run_model("Mets-moi un truc", calls_tool=False)
-        self.assertEqual(self.spoken(), NOT_UNDERSTOOD)
+        self.assertEqual(self.spoken(), say("fr", "not_understood"))
 
     async def test_chat_that_uses_an_action_word_is_spoken(self):
         reply = "Le foot, c'est un super sport ! Moi, je préfère les torpilles."
@@ -418,11 +445,11 @@ class ActionTurnTests(unittest.IsolatedAsyncioTestCase):
     async def test_unrescued_json_reply_is_not_understood(self):
         reply = 'Bien sûr ! {"name": "lancer_jeu", "parameters": {}}'
         await self.run_model("Mets-moi un truc", calls_tool=False, reply=reply)
-        self.assertEqual(self.spoken(), NOT_UNDERSTOOD)
+        self.assertEqual(self.spoken(), say("fr", "not_understood"))
 
     async def test_json_only_reply_to_chat_is_not_understood(self):
         await self.run_model("Raconte une blague", calls_tool=False, reply='{"name": "lancer_jeu"}')
-        self.assertEqual(self.spoken(), NOT_UNDERSTOOD)
+        self.assertEqual(self.spoken(), say("fr", "not_understood"))
 
     async def test_another_after_a_launch_with_a_json_reply_launches_another_game(self):
         ctx = conversation(
@@ -455,8 +482,15 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def conversation(*messages: tuple[str, str]) -> LLMContext:
-    return LLMContext(messages=[{"role": role, "content": text} for role, text in messages])
+def conversation(*messages: tuple[Literal["user", "assistant"], str]) -> LLMContext:
+    return LLMContext(
+        messages=[
+            {"role": "user", "content": text}
+            if role == "user"
+            else {"role": "assistant", "content": text}
+            for role, text in messages
+        ]
+    )
 
 
 class ContextLaunchTests(unittest.TestCase):
@@ -478,24 +512,27 @@ class ContextLaunchTests(unittest.TestCase):
                     ("assistant", agent),
                     ("user", "Lance, c'est quoi, fais-skip ?"),
                 )
-                self.assertEqual(player_command(ctx).tool, "preciser")
+                self.assertEqual(player_command(ctx), ArcadeCommand("preciser", {}))
 
     def test_named_game_and_random_still_win(self):
         ctx = conversation(
             ("assistant", "Essaie Sea Wolf Escape."), ("user", "Non, lance Sea Wolf Hunt")
         )
-        self.assertEqual(player_command(ctx).arguments, {"jeu": "sea_wolf_hunt"})
+        self.assertEqual(player_command(ctx), ArcadeCommand("lancer_jeu", {"jeu": "sea_wolf_hunt"}))
         ctx = conversation(
             ("assistant", "Essaie Sea Wolf Escape."), ("user", "Lance un jeu au hasard")
         )
-        self.assertTrue(player_command(ctx).picked)
+        command = player_command(ctx)
+        assert command is not None
+        self.assertTrue(command.picked)
 
     def test_a_described_game_is_left_to_the_model(self):
         ctx = conversation(("assistant", "Bonjour !"), ("user", "Lance le jeu avec le monstre"))
         self.assertIsNone(player_command(ctx))
 
     def test_unnamed_launch_by_the_model_asks_which_game(self):
-        params = SimpleNamespace(
+        params = Mock(
+            spec=FunctionCallParams,
             arguments={"jeu": "sea_wolf_hunt"},
             context=conversation(
                 ("assistant", "Bonjour !"), ("user", "Lance, c'est quoi, fais-skip ?")
@@ -507,17 +544,21 @@ class ContextLaunchTests(unittest.TestCase):
         ctx = conversation(
             ("assistant", "Bonjour !"), ("user", "Parfait, maintenant lance Sea Wolf Freeborn.")
         )
-        self.assertEqual(player_command(ctx).arguments, {"jeu": "sea_wolf_reborn"})
+        self.assertEqual(
+            player_command(ctx), ArcadeCommand("lancer_jeu", {"jeu": "sea_wolf_reborn"})
+        )
         ctx = conversation(("assistant", "Bonjour !"), ("user", "Lance Sea Wolf Truc."))
         self.assertIsNone(player_command(ctx))
 
     def test_answer_to_which_game_launches_it(self):
-        for question in (GAME_NOT_UNDERSTOOD, WHICH_GAME):
+        for question in (say("fr", "game_not_understood"), say("fr", "which_game")):
             with self.subTest(question=question):
                 ctx = conversation(
                     ("user", "Lance, c'est quoi ?"), ("assistant", question), ("user", "Reborn")
                 )
-                self.assertEqual(player_command(ctx).arguments, {"jeu": "sea_wolf_reborn"})
+                self.assertEqual(
+                    player_command(ctx), ArcadeCommand("lancer_jeu", {"jeu": "sea_wolf_reborn"})
+                )
                 self.assertTrue(offer_tools(ctx))
 
     def test_a_game_name_alone_is_not_a_launch_otherwise(self):
@@ -532,6 +573,7 @@ class ContextLaunchTests(unittest.TestCase):
             ("user", "J'ai dit un autre."),
         )
         command = player_command(launched)
+        assert command is not None
         self.assertEqual(command.tool, "lancer_jeu")
         self.assertNotEqual(command.arguments["jeu"], "sea_wolf_hunt")
         chat = conversation(
@@ -544,7 +586,8 @@ class ContextLaunchTests(unittest.TestCase):
         self.assertTrue(offer_tools(conversation(("user", "Non, j'ai dit Sea Wolf Classic."))))
 
     def test_menu_is_never_chosen_unasked(self):
-        params = SimpleNamespace(
+        params = Mock(
+            spec=FunctionCallParams,
             arguments={"jeu": "menu"},
             context=conversation(
                 ("user", "Non, c'est que j'ai dit un autre et tu n'as rien répondu.")

@@ -79,8 +79,9 @@ class RuntimeLanguageController(BaseObserver):
     rather than accepting new input with mismatched services.
     """
 
-    def __init__(self, *, config, gate, stt, llm, tts, context, user_aggregator, output,
-                 prompt_state=None):
+    def __init__(
+        self, *, config, gate, stt, llm, tts, context, user_aggregator, output, prompt_state=None
+    ):
         super().__init__()
         self.config = config
         self.gate = gate
@@ -298,8 +299,11 @@ class RuntimeLanguageController(BaseObserver):
                     raise RuntimeError("A service did not apply its language settings")
                 if self.config["arcade"]["tools_enabled"]:
                     requests = getattr(self.bridge, "language_requests", None)
-                    self.context.set_tools(arcade_tools(
-                        selected.code, language_requests=bool(requests and requests.supported)))
+                    self.context.set_tools(
+                        arcade_tools(
+                            selected.code, language_requests=bool(requests and requests.supported)
+                        )
+                    )
                 self.llm.response_language = selected.code
                 if self.bridge is not None:
                     self.bridge.language = selected.code
