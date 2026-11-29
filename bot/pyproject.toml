@@ -13,8 +13,8 @@ dependencies = [
     "python-dotenv>=1.0,<2",
     "pyyaml>=6.0.2",
     # CUDA 12 runtime for Whisper (CTranslate2) on NVIDIA GPUs; loaded by cuda_libraries.py.
-    "nvidia-cublas-cu12>=12.4,<13; sys_platform == 'linux' and platform_machine == 'x86_64'",
-    "nvidia-cudnn-cu12>=9,<10; sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "nvidia-cublas-cu12>=12.4,<13; (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
+    "nvidia-cudnn-cu12>=9,<10; (sys_platform == 'linux' and platform_machine == 'x86_64') or (sys_platform == 'win32' and platform_machine == 'AMD64')",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +26,13 @@ isolation = ["voxlock==1.2.0"]
 dev = [
     "pyright>=1.1.404,<2",
     "ruff>=0.12.11,<1",
+]
+
+[tool.uv]
+# The CUDA wheels must exist for both GPU hosts, so resolve versions that ship both.
+required-environments = [
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
 
 [tool.ruff]
