@@ -57,12 +57,14 @@ The checked-in standard profile selects `large-v3-turbo` with CUDA INT8.
 To run the larger model on CPU, set `whisper.device: cpu` and
 `whisper.compute_type: int8` in your YAML and use the standard profile.
 
-On Linux x86-64, the lockfile supplies CUDA 12 cuBLAS and cuDNN 9. PixelPilot
-loads those libraries before creating the CUDA recognition service. Install
-a compatible NVIDIA driver and run `nvidia-smi` on the host where the
-agent runs, including inside WSL when applicable. Try a spoken exchange to
-verify GPU inference. For missing libraries, a driver mismatch, or a machine
-without NVIDIA hardware, select the compact profile.
+On native Windows x64 and Linux x86-64, the lockfile supplies NVIDIA cuBLAS
+for CUDA 12 and cuDNN 9 as Python wheels. PixelPilot makes these libraries
+available to CTranslate2 before creating the CUDA recognition service. Install
+a compatible NVIDIA driver and run `nvidia-smi` on the host where the agent
+runs, including inside WSL when applicable. Try a spoken exchange to verify
+GPU inference. Select the compact profile for CPU speech recognition.
+[Native GPU deployment](ARCHITECTURE.md#native-nvidia-deployment) ·
+[Windows installation guide (French)](../GUIDE_INSTALLATION_PIXELPILOT.md)
 
 ## Start a transport
 

@@ -1,48 +1,61 @@
 # PixelPilot
 
-**A local AI voice host for the Sea Wolf VR arcade.**
+**An embedded AI voice agent powered by local models.**
 
-Players can launch a game, ask how to play, and adjust settings by speaking in English or French. PixelPilot runs the voice assistant on a nearby PC while the headset renders the game.
+PixelPilot turns microphone audio into spoken replies on a host PC. Built in Python with Pipecat, it combines Faster Whisper for speech recognition, Llama 3.2 3B through Ollama for responses, and Kokoro for speech synthesis. Try the agent through a browser or connect it to an application over WebRTC.
 
-[See what players can say](#what-players-can-say) · [Try it in your browser](#try-it-in-your-browser) · [Explore the architecture](docs/ARCHITECTURE.md)
+[Run locally](#run-locally) · [Configure NVIDIA acceleration](docs/ARCHITECTURE.md#native-nvidia-deployment) · [Explore the architecture](docs/ARCHITECTURE.md)
 
-![Sea Wolf Hunt gameplay in Unity, with an underwater scene and a circular aiming reticle](docs/assets/sea-wolf-hunt.png)
+```mermaid
+flowchart LR
+    Voice["Microphone"] --> STT["Faster Whisper<br/>Speech recognition"]
+    STT --> LLM["Llama 3.2 3B<br/>Ollama"]
+    LLM --> TTS["Kokoro<br/>Speech synthesis"]
+    TTS --> Reply["Spoken reply"]
+```
 
-*Sea Wolf Hunt, one of four modes in the companion Unity project.*
+## Engineering highlights
 
-## What players can say
+- **Native GPU inference.** The standard profile runs `large-v3-turbo` on NVIDIA CUDA using CTranslate2 with INT8. The locked environment installs CUDA 12 cuBLAS and cuDNN 9 on Windows x64 and Linux x86-64. PixelPilot registers or loads those libraries at startup.
+- **Bounded inference.** Whisper decodes on a worker thread with a bounded queue. Ollama requests have deadlines, and conversation history has a fixed budget.
+- **English and French voice profiles.** Switch speech recognition, reply language, and voice between turns within the same session.
+- **Application tool calls.** Compatible clients can send live application context and acknowledge actions over the WebRTC data channel. The agent can use that feedback to confirm the result aloud.
 
-| Say | What happens in the arcade |
-| --- | --- |
-| “Launch Sea Wolf Hunt.” | Unity opens Hunt from the launcher. |
-| “How do I aim?” | PixelPilot explains the controls for the game Unity reports as loaded. |
-| “Turn the music down.” | Unity lowers the music through its dedicated volume control. |
-| “Parle français.” | The cabinet updates its language preference and PixelPilot switches its recognition, replies, and voice. |
+Zakaria Kerouani built the initial voice backend and implemented runtime language switching and scene-aware responses as part of the Sea Wolf team.
 
-## How it works
+## Run locally
 
-- **One connection for voice and game events.** Unity streams microphone audio to the Python backend over WebRTC. The same connection carries spoken replies, game state, and commands.
-- **The game supplies the context.** Unity reports when a scene has finished loading. PixelPilot uses that state to answer questions about the right game and waits for Unity’s acknowledgement before confirming an action.
-- **Speech and AI run locally.** Pipecat connects Faster Whisper for speech recognition, Ollama for language-model inference, and Kokoro for spoken replies.
-
-Zakaria Kerouani built the initial voice backend and implemented runtime language switching and scene-aware guidance as part of the Sea Wolf team.
-
-A live WebRTC test verified scene updates and synthesized replies in both languages using a simulated cabinet and a model fixture. [WebRTC verification instructions](docs/PLAYER_CONTEXT_IMPROVEMENT/README.md#verify)
-
-## Try it in your browser
-
-Install **Python 3.12**, **uv**, and **Ollama**. Start Ollama with `ollama serve` in a separate terminal if it is stopped. From the repository root, install the dependencies, download the model, and start PixelPilot.
+Install **Python 3.12**, **uv**, and **Ollama**. Start Ollama with `ollama serve` in a separate terminal if it is stopped. Then run these commands from the repository root.
 
 ```bash
 cd bot
 uv sync --locked --python 3.12
 ollama pull llama3.2:3b
+```
+
+### Start a browser session
+
+Use the compact Whisper profile to try the agent with CPU speech recognition.
+
+```bash
 uv run bot.py --profile compact --language en --host 127.0.0.1
 ```
 
-Open the [local browser client](http://127.0.0.1:7860/client/), connect, and allow microphone access. Try **“What games can I play?”** The first session may download the speech models. The browser demo supports conversation. Game launches and cabinet settings require the companion Unity client.
+Open the [browser client](http://127.0.0.1:7860/client/), connect, and allow microphone access. Try **“What can you help me with?”** The first conversation can download the speech models.
 
-[Full setup and troubleshooting](docs/SETUP.md) · [Unity integration](docs/UNITY_CLIENT.md) · [Docker deployment](docs/DOCKER.md)
+### Run with NVIDIA CUDA
+
+With a compatible NVIDIA driver installed, check that `nvidia-smi` sees the GPU. Start the standard profile to run Whisper on CUDA.
+
+```bash
+uv run bot.py --profile standard --language en --host 127.0.0.1
+```
+
+The optional PortAudio transport uses the host microphone and speakers directly. [Host audio setup](docs/SETUP.md#start-a-transport) · [Native Windows setup (French)](GUIDE_INSTALLATION_PIXELPILOT.md) · [Docker deployment](docs/DOCKER.md)
+
+## Example integration
+
+The Sea Wolf Unity app is a client of PixelPilot. It sends application state to the agent and receives voice commands over the same connection as the audio. This repository contains the Python agent and its client protocol. [Unity integration guide](docs/UNITY_CLIENT.md)
 
 ## License
 

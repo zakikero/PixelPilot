@@ -1,100 +1,67 @@
-# PixelPilot architecture and engineering guide
+# PixelPilot architecture and local deployment
 
-PixelPilot is the Python voice backend for the Sea Wolf VR arcade. The companion Unity application renders the games, owns cabinet settings, and reports the loaded game. On the host PC, PixelPilot recognizes speech, chooses a reply or cabinet action, and synthesizes audio.
+PixelPilot is a Pipecat voice agent that runs on a host PC. Python handles speech recognition, speech synthesis, turn management, and the application protocol. A local Ollama process serves the chat model at `http://localhost:11434/v1` by default.
 
-## Voice and game events
+## Inference pipeline
 
-```mermaid
-flowchart LR
-    Client["Unity or browser"]
-    subgraph Backend["PixelPilot on the host PC"]
-        direction LR
-        STT["Faster Whisper"] --> LLM["Ollama"] --> TTS["Kokoro"]
-        Bridge["Cabinet action bridge"] --> LLM
-        LLM --> Bridge
-    end
-    Client -->|Microphone audio| STT
-    TTS -->|Spoken reply| Client
-    Client <-->|Unity state and commands| Bridge
-```
-
-Pipecat runs the pipeline and handles audio through SmallWebRTC or the host microphone and speakers. WebRTC carries audio and control messages on a single connection. Cabinet actions require a compatible Unity client. Browser and host-audio modes can run the voice pipeline on their own.
-
-Unity publishes observations of the launcher, transitions, and confirmed game scenes. A question such as “How do I aim?” can use the loaded game's guide. A question that names a different game uses the named game's guide. Scene updates identify the loaded game and its controls. The interface carries no live score, enemy, or screen data.
-
-The action bridge correlates requests and Unity acknowledgements. For example, a music-volume change targets a separate setting from overall audio volume. A spoken language request updates the Unity setting first, then waits for confirmation that the voice pipeline has applied that language before speaking the success reply. [Unity protocol and actions](UNITY_CLIENT.md) · [Player context protocol](PLAYER_CONTEXT_IMPROVEMENT/README.md)
-
-## Language profiles
-
-The applied profile selects speech recognition, reply instructions, Kokoro voice, and tool messages together. French is the default.
-
-| Language | Code | Kokoro voice |
+| Stage | Component | Responsibility |
 | --- | --- | --- |
-| French | `fr` | `ff_siwis` |
-| English | `en` | `af_heart` |
+| Voice activity | Silero VAD | Detects speech boundaries in incoming audio |
+| Speech recognition | Faster Whisper with CTranslate2 | Transcribes the current turn in the applied language |
+| Response generation | Ollama with `llama3.2:3b` | Streams a response using system instructions, recent messages, and available context |
+| Speech synthesis | Kokoro | Converts response text to audio with the selected English or French voice |
 
-Set the default using `--language en`, `PIXELPILOT_LANGUAGE=en`, or `language.default` in the configuration. An explicit `request_data.language` in a WebRTC offer takes precedence. During a session, a `set-language` message applies the new profile after the active turn finishes and keeps the same connection. [Language setup and tests](LANGUAGE_ROUTING.md) · [Unity runtime language protocol](UNITY_RUNTIME_LANGUAGE.md)
+Pipecat uses the same inference pipeline for SmallWebRTC and host microphone/speaker audio. WebRTC carries audio alongside an RTVI data channel for client messages. The optional local-audio transport uses PortAudio and the configured input and output device indexes. [Pipeline source](../bot/pixelpilot/voice_pipeline.py) · [Transport setup](SETUP.md#start-a-transport)
 
-## Ollama context and conversation history
+## Native NVIDIA deployment
 
-Each request starts with the applied language's system instructions and the guides for all four games, followed by recent conversation. PixelPilot adds the language reminder and the latest Unity location to the outgoing copy of the player's question. When Hunt is loaded, for example, “How do I aim?” travels with the game ID `sea_wolf_hunt`. The saved transcript contains the player's original words.
-
-Placing the stable reference material first lets Ollama reuse a matching prompt prefix across scene changes. Trimming history or changing the applied language can shorten the reusable prefix.
-
-| Setting in `bot/config.yaml` | Default | What it controls |
+| Whisper profile | Model | Device |
 | --- | --- | --- |
-| `history.max_user_turns` | 4 | Player turns retained, including the current turn |
-| `history.max_messages` | 20 | Messages retained across those turns, including tool calls and results |
-| `history.max_characters` | 4,500 | Serialized chat history before the managed system prompt and per-turn note |
-| `history.idle_reset_secs` | 120 | Idle interval after which the next request keeps only the latest turn |
-| `ollama.max_tokens` | 256 | Maximum generated reply length in tokens |
+| Standard | `large-v3-turbo` | NVIDIA CUDA with INT8 |
+| Compact | Multilingual `base` | CPU with INT8 |
 
-PixelPilot drops older complete turns to stay within the history limits. Ollama controls the model's overall context window. Run `ollama ps` on the serving PC while the model is loaded to check its allocated `CONTEXT`. Allow room for the instructions, chat history, tool schemas, turn note, and generated reply when tuning history.
+On Windows x64 and Linux x86-64, `uv sync --locked --python 3.12` installs the pinned `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` wheels into the Python environment. The host supplies the compatible NVIDIA driver. PixelPilot sets up the library loader before creating the CUDA recognition service.
 
-## Runtime and troubleshooting
+- **Native Windows.** PixelPilot finds the wheels' `bin` directories, registers them with `os.add_dll_directory`, and adds them to the current process's `PATH` so cuDNN can load its component DLLs.
+- **Linux.** PixelPilot loads the wheels' shared libraries with `RTLD_GLOBAL` so CTranslate2 can resolve cuBLAS and cuDNN when inference starts.
 
-The startup path validates the shared configuration before loading models. Model names, language, wake phrases, audio devices, and cabinet actions are configured in [`bot/config.yaml`](../bot/config.yaml). Use `bot/.env` for optional secrets and environment overrides.
+The profile controls Whisper. Ollama manages its own CPU and GPU placement. Use `nvidia-smi` to check the host driver, and run `ollama ps` after a real conversation loads the model to inspect its processor and context allocation. The first conversation can download Whisper and Kokoro weights. [CUDA loader source](../bot/pixelpilot/cuda_libraries.py) · [Pinned dependencies](../bot/uv.lock) · [Native Windows install guide (French)](../GUIDE_INSTALLATION_PIXELPILOT.md)
 
-Run these commands from `bot/`:
+## Runtime behavior
 
-| Command | Purpose |
-| --- | --- |
-| `uv run bot.py` | Start the default WebRTC transport with the shared configuration |
-| `uv run bot.py --profile compact` | Use smaller multilingual Whisper on CPU with INT8 inference |
-| `uv run --extra local audio_devices.py` | List microphone and speaker device indexes for local audio |
-| `uv run --extra local bot.py -t local` | Start the host microphone and speaker transport |
-| `uv run bot.py --check` | Validate settings and check that the configured Ollama model is installed |
+- **Speech processing.** The Whisper adapter runs decoding and consumes its lazy segment iterator on a dedicated worker thread. The default configuration allows one active decode and two queued segments, with a 30-second limit per continuous speech segment.
+- **Generation.** Ollama uses bounded connection and read timeouts, one initial retry, and a 60-second deadline for a streamed reply. The configured output cap is 256 tokens. A fixed system-prompt prefix precedes the bounded history and the current turn's context, which can help Ollama reuse cached prompt work.
+- **Session lifecycle.** Each process admits one starting or active WebRTC session at a time. A second client receives a busy response, and disconnects release the active session's resources. Conversation logs record finalized transcripts and replies with timestamps and session IDs. [Service implementations](../bot/pixelpilot/services.py) · [Runtime configuration](../bot/config.yaml) · [Logging and opt-out](SETUP.md#conversation-logs)
 
-The standard configuration selects CUDA for Whisper. The compact profile is an option for CPU testing. Set the matching device indexes before using local audio and stop the bot before switching transports. Model loading and inference readiness can be checked by running a conversation. [Full setup and hardware options](SETUP.md) · [Docker and GitLab registry publishing](DOCKER.md)
+### Conversation history
 
-Each process admits one active or starting conversation. A second connection is closed before model allocation. The shared WebRTC profile keeps the session available through muted gameplay. Conversation logs record timestamped `USER:` transcripts and `AGENT:` responses, with session IDs and interruption markers. Restart the bot after checking out updates. [Logging and opt-out](SETUP.md#conversation-logs)
+| Setting | Default | Scope |
+| --- | --- | --- |
+| `history.max_user_turns` | 4 | Retained player turns, including the current turn |
+| `history.max_messages` | 20 | Messages across those turns, including tool calls and results |
+| `history.max_characters` | 4,500 | Serialized history before the managed instructions and per-turn context |
+| `history.idle_reset_secs` | 120 | Idle time after which the next request keeps only the latest turn |
 
-### Code map
+The history manager removes older complete turns to preserve message and tool-call order. The model's overall context window also includes system instructions, tool schemas, and generated text. [History source](../bot/pixelpilot/history.py) · [Prompt assembly](../bot/pixelpilot/session_prompt.py)
 
-| Source | Responsibility |
-| --- | --- |
-| [`cli.py`](../bot/pixelpilot/cli.py) | Configuration, startup, and transport selection |
-| [`voice_pipeline.py`](../bot/pixelpilot/voice_pipeline.py) | Shared conversation pipeline |
-| [`arcade_tools.py`](../bot/pixelpilot/arcade_tools.py) | Voice commands and acknowledged cabinet actions |
-| [`player_context.py`](../bot/pixelpilot/player_context.py) and [`session_prompt.py`](../bot/pixelpilot/session_prompt.py) | Scene snapshots and per-request prompt context |
-| [`language_control.py`](../bot/pixelpilot/language_control.py) and [`history.py`](../bot/pixelpilot/history.py) | Turn-boundary language changes and history limits |
+### Language profiles
 
-## Verification
+French (`fr`, Kokoro `ff_siwis`) is the shipped default. English (`en`, Kokoro `af_heart`) can be selected with `--language en`, `PIXELPILOT_LANGUAGE=en`, or `language.default` in the configuration. An explicit `request_data.language` in a WebRTC offer takes precedence. A `set-language` message applies changes to recognition, response instructions, speech synthesis, and tool messages after the current turn finishes. [Language configuration](LANGUAGE_ROUTING.md) · [Runtime language protocol](UNITY_RUNTIME_LANGUAGE.md)
 
-Run from `bot/` after `uv sync --locked --python 3.12`:
+## Client integration
+
+A compatible application can send state snapshots and receive structured actions on the WebRTC data channel. The bridge correlates requests with client acknowledgements. The agent can use the latest confirmed state when generating a reply or deciding whether to report an action as complete.
+
+The Sea Wolf Unity client uses this interface to tell the agent which game is loaded and to apply requests such as starting a game, adjusting volume, or switching language. The speech pipeline also runs with a browser or the host's own audio devices. [Client integration guide](UNITY_CLIENT.md) · [State and tool protocol](PLAYER_CONTEXT_IMPROVEMENT/README.md) · [Action bridge source](../bot/pixelpilot/arcade_tools.py)
+
+## Verify a local run
+
+Run these commands from `bot/` after installing the locked dependencies and starting Ollama.
 
 ```bash
-uv run python -m unittest discover -s tests -v
-uv run --no-sync ruff check .
-uv run --no-sync ruff format --check .
+uv run bot.py --check
+uv run verify_runtime.py --profile compact
+uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-For optional audio checks and Pyright, install the extra dependencies with `uv sync --locked --python 3.12 --extra local --extra isolation`. Then run `uv run --no-sync python -m unittest discover -s tests -v` and `uv run --no-sync pyright`. See the setup guide for PortAudio requirements.
-
-The live WebRTC verifier exercises scene updates and language switching with a simulated cabinet, an Ollama fixture, and real synthesized return audio. For a cabinet acceptance check, connect a compatible Unity build, hold the right controller grip while speaking, and compare game launches and volume changes with the resulting cabinet state. [Verification instructions](PLAYER_CONTEXT_IMPROVEMENT/README.md#verify) · [Verifier source](../bot/verify_player_context.py)
-
-## Further reading
-
-- [Sea Wolf developer guide (French)](../GUIDE_DEVELOPPEUR.md)
-- [Windows installation guide (French)](../GUIDE_INSTALLATION_PIXELPILOT.md)
-- [Speech in noisy rooms and voice isolation](NOISY_SPEECH.md)
+The config check verifies that the configured model is available in Ollama. The runtime verifier replays speech through the pipeline and writes a WAV file and diagnostics. A separate WebRTC verifier exercises context updates and language switching with simulated cabinet actions. Confirm a physical microphone and speaker with the browser smoke test. [Runtime verifier](../bot/verify_runtime.py) · [WebRTC verifier](PLAYER_CONTEXT_IMPROVEMENT/README.md#verify) · [Browser smoke test](../README.md#start-a-browser-session)
