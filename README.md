@@ -1,31 +1,65 @@
-# PixelPilot
+# PixelPilot 🎙️
+
+<div align="center">
+
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Pipecat 1.12.0](https://img.shields.io/badge/Pipecat-1.12.0-4C6EF5)
+![Ollama local models](https://img.shields.io/badge/Ollama-Local%20LLM-111827?logo=ollama&logoColor=white)
+![NVIDIA CUDA 12](https://img.shields.io/badge/NVIDIA-CUDA%2012-76B900?logo=nvidia&logoColor=white)
 
 **An embedded AI voice agent powered by local models.**
 
-PixelPilot turns microphone audio into spoken replies on a host PC. Built in Python with Pipecat, it combines Faster Whisper for speech recognition, Llama 3.2 3B through Ollama for responses, and Kokoro for speech synthesis. Try the agent through a browser or connect it to an application over WebRTC.
+[Features](#-key-features) · [Architecture](#-architecture) · [Tech stack](#-tech-stack) · [Quick run](#-quick-run)
 
-[Run locally](#run-locally) · [Configure NVIDIA acceleration](docs/ARCHITECTURE.md#native-nvidia-deployment) · [Explore the architecture](docs/ARCHITECTURE.md)
+</div>
+
+## 🚀 Snapshot
+
+- **Turn speech into a reply** by running the full voice stack on the host PC.
+- **Deploy on Windows or Linux** with NVIDIA acceleration or a compact CPU profile for speech recognition.
+- **Embed the agent in a product** through a WebRTC connection that carries audio and application events.
+
+## 🧩 Key features
+
+- **Streaming spoken replies** with support for interruptions.
+- **English and French voice profiles** that switch recognition, reply language, and synthesis voice between turns in the same session.
+- **Two audio transports** for WebRTC clients and direct microphone and speaker access through PortAudio.
+- **Context-aware actions** that use state from a connected application and confirm the result after its acknowledgement.
+
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
-    Voice["Microphone"] --> STT["Faster Whisper<br/>Speech recognition"]
+    Mic["Microphone"] --> STT["Faster Whisper<br/>Speech recognition"]
     STT --> LLM["Llama 3.2 3B<br/>Ollama"]
     LLM --> TTS["Kokoro<br/>Speech synthesis"]
     TTS --> Reply["Spoken reply"]
 ```
 
-## Engineering highlights
+Pipecat manages turns and connects the models. The Sea Wolf Unity app uses the RTVI data channel to send state and receive voice commands. [Engineering guide](docs/ARCHITECTURE.md) · [Unity integration](docs/UNITY_CLIENT.md)
 
-- **Native GPU inference.** The standard profile runs `large-v3-turbo` on NVIDIA CUDA using CTranslate2 with INT8. The locked environment installs CUDA 12 cuBLAS and cuDNN 9 on Windows x64 and Linux x86-64. PixelPilot registers or loads those libraries at startup.
-- **Bounded inference.** Whisper decodes on a worker thread with a bounded queue. Ollama requests have deadlines, and conversation history has a fixed budget.
-- **English and French voice profiles.** Switch speech recognition, reply language, and voice between turns within the same session.
-- **Application tool calls.** Compatible clients can send live application context and acknowledge actions over the WebRTC data channel. The agent can use that feedback to confirm the result aloud.
+## 🛠️ Tech stack
 
-Zakaria Kerouani built the initial voice backend and implemented runtime language switching and scene-aware responses as part of the Sea Wolf team.
+| Layer | Technologies |
+| --- | --- |
+| Voice pipeline | Python, Pipecat, Silero VAD |
+| Speech recognition | Faster Whisper, CTranslate2 |
+| Response generation | Ollama, Llama 3.2 3B |
+| Speech synthesis | Kokoro |
+| GPU runtime | NVIDIA CUDA 12, cuBLAS, cuDNN 9 |
+| Audio and application transport | SmallWebRTC, RTVI, PortAudio |
 
-## Run locally
+## 💼 What this demonstrates
 
-Install **Python 3.12**, **uv**, and **Ollama**. Start Ollama with `ollama serve` in a separate terminal if it is stopped. Then run these commands from the repository root.
+- **Running AI on local hardware.** The locked Python environment supplies the CUDA libraries for Windows x64 and Linux x86-64. PixelPilot registers the NVIDIA DLL paths on Windows and loads the shared libraries on Linux.
+- **Keeping the voice pipeline responsive.** Whisper decodes off the async event loop. Inference queues, generation deadlines, and conversation history have explicit limits.
+- **Designing a client protocol.** Capability negotiation and versioned state updates keep the agent aligned with a connected application as its state changes.
+
+Zakaria Kerouani built the initial voice backend and implemented runtime language switching and scene-aware responses as part of the Sea Wolf team. [Pipeline verification and replay](docs/ARCHITECTURE.md#verify-a-local-run)
+
+## ⚡ Quick run
+
+Install **Python 3.12**, **uv**, and **Ollama**. Start Ollama with `ollama serve` in a separate terminal if it is stopped. From the repository root, install the locked dependencies and download the model.
 
 ```bash
 cd bot
@@ -35,27 +69,23 @@ ollama pull llama3.2:3b
 
 ### Start a browser session
 
-Use the compact Whisper profile to try the agent with CPU speech recognition.
+Try the compact profile for CPU speech recognition.
 
 ```bash
 uv run bot.py --profile compact --language en --host 127.0.0.1
 ```
 
-Open the [browser client](http://127.0.0.1:7860/client/), connect, and allow microphone access. Try **“What can you help me with?”** The first conversation can download the speech models.
+Open the [browser client](http://127.0.0.1:7860/client/), connect, allow microphone access, and ask **“What can you help me with?”** The first session can download the speech models.
 
 ### Run with NVIDIA CUDA
 
-With a compatible NVIDIA driver installed, check that `nvidia-smi` sees the GPU. Start the standard profile to run Whisper on CUDA.
+Check that `nvidia-smi` detects the GPU, then launch the standard profile for `large-v3-turbo` on CUDA with INT8.
 
 ```bash
 uv run bot.py --profile standard --language en --host 127.0.0.1
 ```
 
-The optional PortAudio transport uses the host microphone and speakers directly. [Host audio setup](docs/SETUP.md#start-a-transport) · [Native Windows setup (French)](GUIDE_INSTALLATION_PIXELPILOT.md) · [Docker deployment](docs/DOCKER.md)
-
-## Example integration
-
-The Sea Wolf Unity app is a client of PixelPilot. It sends application state to the agent and receives voice commands over the same connection as the audio. This repository contains the Python agent and its client protocol. [Unity integration guide](docs/UNITY_CLIENT.md)
+[Native GPU setup](docs/ARCHITECTURE.md#native-nvidia-deployment) · [Windows install guide (French)](GUIDE_INSTALLATION_PIXELPILOT.md) · [Host audio](docs/SETUP.md#start-a-transport) · [Docker](docs/DOCKER.md)
 
 ## License
 
