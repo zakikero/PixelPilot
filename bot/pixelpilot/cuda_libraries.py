@@ -64,6 +64,8 @@ def _preload_linux() -> None:
 
 
 def _preload_windows() -> None:
+    if sys.platform != "win32":
+        return
     # cuDNN loads its sub-libraries with plain LoadLibrary, which searches PATH
     # but not os.add_dll_directory entries, so register each directory both ways.
     for package, names in _WINDOWS_DLLS:
