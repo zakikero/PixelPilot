@@ -59,23 +59,33 @@ Zakaria Kerouani built the initial voice backend and implemented runtime languag
 
 ## ⚡ Quick run
 
-Install **Python 3.12**, **uv**, and **Ollama**. Start Ollama with `ollama serve` in a separate terminal if it is stopped. From the repository root, install the locked dependencies and download the model.
+### Review without installing
+
+Start with the [architecture walkthrough](docs/ARCHITECTURE.md) to see how a spoken turn travels through the pipeline. The [Unity integration guide](docs/UNITY_CLIENT.md) shows how the app shares context and acknowledges voice actions.
+
+### Run the unit tests without downloading models
+
+With **Python 3.12** and **uv**, run these commands from the repository root. The unit suite doesn't require Ollama, a microphone, or model weights. Tests for optional features may be skipped in the default environment.
 
 ```bash
 cd bot
 uv sync --locked --python 3.12
-ollama pull llama3.2:3b
+uv run --no-sync python -m unittest discover -s tests -v
 ```
+
+The locked install still includes NVIDIA runtime wheels on supported Linux and Windows systems, even if you only run the tests or use CPU speech recognition. Allow time and disk space for the dependency download.
 
 ### Start a browser session
 
-Try the compact profile for CPU speech recognition.
+Use the locked environment above. Install **Ollama** and make sure it is running (start `ollama serve` in a separate terminal if needed). From `bot/`, pull the configured model, check that PixelPilot can see it, then start the server:
 
 ```bash
-uv run bot.py --profile compact --language en --host 127.0.0.1
+ollama pull llama3.2:3b
+uv run --no-sync bot.py --profile compact --language en --check
+uv run --no-sync bot.py --profile compact --language en --host 127.0.0.1
 ```
 
-Open the [browser client](http://127.0.0.1:7860/client/), connect, allow microphone access, and ask **“What can you help me with?”** The first session can download the speech models.
+Open the [browser client](http://127.0.0.1:7860/client/), connect, allow microphone access, and ask **“What can you help me with?”** The compact profile runs Whisper on CPU; Ollama manages its own device choice. The first conversation can download Whisper and Kokoro weights.
 
 ### Run with NVIDIA CUDA
 
